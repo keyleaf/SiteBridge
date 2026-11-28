@@ -1,0 +1,87 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs/promises";
+import path from "node:path";
+import os from "node:os";
+import {execFile,spawn} from "node:child_process";
+import {setTimeout as pause} from "node:timers/promises";
+import {frameDecoder,encodeFrame} from "../src/frames.mjs";
+import {managementTools} from "../shared/management-tools.js";
+import {explorationTools} from "../shared/exploration.js";
+import {promisify} from "node:util";
+import {Client} from "@modelcontextprotocol/sdk/client/index.js";
+import {StdioClientTransport} from "@modelcontextprotocol/sdk/client/stdio.js";
+import {installHost,chromeHostDirectory} from "../scripts/install-host.mjs";
+const run=promisify(execFile);
+
+test("安装器选择对应系统的 Chrome 用户目录，未支持的平台明确拒绝",()=>{
+  assert.equal(chromeHostDirectory('/fixture','darwin'),'/fixture/Library/Application Support/Google/Chrome/NativeMessagingHosts');
+  assert.equal(chromeHostDirectory('/fixture','linux'),'/fixture/.config/google-chrome/NativeMessagingHosts');
+  assert.throws(()=>chromeHostDirectory('/fixture','win32'),/Windows 尚未支持/);
+});
+
+test("分发包安装后无需源码、原分发目录、node_modules 或 nvm，失败更新保持原安装",async t=>{
+  const root=await fs.mkdtemp(path.join(os.tmpdir(),'bridge-install-'));t.after(()=>fs.rm(root,{recursive:true,force:true}));
+  const payload=path.join(root,'source payload'),home=path.join(root,"user's home with spaces");
+  await fs.mkdir(payload,{recursive:true});
+  for(const name of ['runtime','extension']) await fs.cp(path.resolve('dist',name),path.join(payload,name),{recursive:true});
+  await fs.copyFile(path.resolve('dist/release.json'),path.join(payload,'release.json'));
+  await fs.copyFile(process.execPath,path.join(payload,'node'),fs.constants.COPYFILE_FICLONE);
+  await fs.chmod(path.join(payload,'node'),0o700);
+  const result=await installHost({releaseRoot:payload,home});
+  assert.deepEqual(Object.keys(result.config.mcpServers),['site-bridge']);
+  assert.equal(result.extension,path.join(home,'.site-bridge/extension'));
+  assert(!(await fs.lstat(result.extension)).isSymbolicLink());
+  assert((await fs.readdir(result.extension)).includes('manifest.json'));
+  await fs.writeFile(path.join(payload,'extension','options.html'),'updated-extension');
+  await installHost({releaseRoot:payload,home});
+  assert.equal(await fs.readFile(path.join(result.extension,'options.html'),'utf8'),'updated-extension');
+  const host=JSON.parse(await fs.readFile(path.join(chromeHostDirectory(home),'com.chrome_mcp_bridge.host.json'),'utf8'));
+  assert.equal(host.path,result.nativeLauncher);assert.deepEqual(host.allowed_origins,['chrome-extension://'+result.id+'/']);
+  const launcher=await fs.readFile(result.mcpLauncher,'utf8');assert(!launcher.includes(payload));assert(!launcher.includes(process.execPath));
+  const installed=path.join(home,'.site-bridge'),before=await fs.readFile(path.join(installed,'node'));
+  assert(!launcher.includes('/current/'));
+  assert(!launcher.includes('/releases/'));
+  await fs.symlink('releases/old',path.join(installed,'current'));
+  await fs.mkdir(path.join(installed,'releases','old'),{recursive:true});
+  await fs.writeFile(path.join(installed,'extension','obsolete.js'),'old');
+  const metadata=JSON.parse(await fs.readFile(path.join(payload,'release.json'),'utf8'));
+  await fs.writeFile(path.join(payload,'release.json'),JSON.stringify({...metadata,arch:'wrong-architecture'}));
+  await assert.rejects(installHost({releaseRoot:payload,home}),/架构/);assert.deepEqual(await fs.readFile(path.join(installed,'node')),before);
+  await fs.writeFile(path.join(payload,'release.json'),JSON.stringify(metadata));
+  await fs.writeFile(path.join(payload,'node'),'#!/bin/sh\nexit 1\n');
+  await assert.rejects(installHost({releaseRoot:payload,home}));assert.deepEqual(await fs.readFile(path.join(installed,'node')),before);
+  await fs.copyFile(process.execPath,path.join(payload,'node'));
+  // Force final registration to fail after replacement, then verify rollback.
+  const hostPath=path.join(chromeHostDirectory(home),'com.chrome_mcp_bridge.host.json');
+  await fs.rm(hostPath);await fs.mkdir(hostPath);
+  await fs.writeFile(path.join(payload,'extension','options.html'),'must-rollback');
+  await assert.rejects(installHost({releaseRoot:payload,home}));
+  assert.equal(await fs.readFile(path.join(result.extension,'options.html'),'utf8'),'updated-extension');
+  assert.equal(await fs.readFile(path.join(result.extension,'obsolete.js'),'utf8'),'old');
+  assert.equal(await fs.readFile(result.mcpLauncher,'utf8'),launcher);
+  await fs.rm(hostPath,{recursive:true});
+  await installHost({releaseRoot:payload,home});
+  for(const name of ['current','releases','extension/obsolete.js']) await assert.rejects(fs.lstat(path.join(installed,name)),{code:'ENOENT'});
+  assert(!(await fs.readdir(installed)).some(name=>name.startsWith('.install-')));
+  await fs.rm(payload,{recursive:true,force:true});
+  assert.equal((await run(path.join(installed,'node'),['--version'],{cwd:root,env:{PATH:''}})).stdout.trim(),process.version);
+  const client=new Client({name:'portable-install-test',version:'1'});
+  const transport=new StdioClientTransport({command:result.mcpLauncher,args:[],cwd:root,env:{HOME:home,PATH:'',CHROME_MCP_BRIDGE_DIR:path.join(root,'disconnected')}});
+  t.after(()=>client.close());await client.connect(transport);
+  const tools=await client.listTools();
+  assert(tools.tools.some(tool=>tool.name==='call_site_tool'));assert(tools.tools.some(tool=>tool.name==='list_authorized_sites'));
+  // 验证安装后的 Native Host 也能独立启动并完成 MCP → Socket → Native Messaging 往返。
+  const runtimeDir=path.join(root,'disconnected');
+  const native=spawn(result.nativeLauncher,[],{cwd:root,env:{HOME:home,PATH:'',CHROME_MCP_BRIDGE_DIR:runtimeDir},stdio:['pipe','pipe','pipe']});
+  let nativeError='';native.stderr.on('data',chunk=>{nativeError+=chunk;});t.after(()=>native.kill());
+  const decode=frameDecoder(message=>native.stdin.write(encodeFrame({id:message.id,result:message.action==='list_tools'?{managementTools,tools:explorationTools}:{connected:true}})));
+  native.stdout.on('data',decode);
+  let ready=false;
+  for(let i=0;i<80;i++){try{await fs.access(path.join(runtimeDir,'bridge.sock'));ready=true;break;}catch{await pause(25);}}
+  assert(ready,nativeError);
+  assert((await client.listTools()).tools.some(tool=>tool.name==='get_site_tool'));
+  const status=await client.callTool({name:'bridge_status',arguments:{}});
+  assert.equal(JSON.parse(status.content[0].text).connected,true);
+  assert(!(await fs.readFile(path.join(home,'.site-bridge/mcp-config.json'),'utf8')).includes(payload));
+});

@@ -1,0 +1,171 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {createSiteStore} from '../extension/site-store.js';
+import {createCloudSync,createGistClient,gistId} from '../extension/gist-sync.js';
+import {validateBackup,mergeBackups,serializeBackup,readBackupMetadata,BACKUP_FILE,SHARE_FILE} from '../shared/cloud-sync.js';
+import {exportTransfer,serializeTransfer,serializeTransferFile} from '../shared/transfer.js';
+const tool=(name,description=name)=>({name,description,inputSchema:{type:'object',properties:{}},request:{method:'GET',path:'/'},response:{format:'json'},enabled:true});
+function fixture(){
+ const data={workspaces:[{id:'a',name:'A'},{id:'b',name:'B'}],defaultWorkspaceId:'a',siteItems:[]};
+ const api={storage:{local:{get:async()=>structuredClone(data),set:async v=>Object.assign(data,structuredClone(v)),remove:async k=>{for(const key of Array.isArray(k)?k:[k])delete data[key];}}},permissions:{contains:async()=>true}};
+ const store=createSiteStore(()=>api,[]);return {data,api,store};
+}
+async function seed(h){for(const workspaceId of ['a','b']){const s=h.store.forWorkspace(workspaceId);await s.upsert({id:'same',workspaceId,name:workspaceId,baseUrl:'https://same.test',enabled:true,allowWrite:false});await s.saveTool('same',1,undefined,tool('query'));await s.saveAuth('same',2,{kind:'token',source:{type:'fixed'},target:{type:'header',name:'Authorization',prefix:'Bearer '}},workspaceId+'-secret');}}
+function fakeGitHub(){
+ const gists=new Map(),calls=[];let counter=0;
+ const revision=()=> (++counter).toString(16).padStart(40,'0');
+ function save(id,files,description){const previous=gists.get(id),version=revision(),item={id,html_url:'https://gist.github.com/'+id,description,owner:{login:'tester'},files,history:[{version,committed_at:new Date().toISOString()},...(previous?.history||[])]};const versions=previous?.versions||new Map();versions.set(version,structuredClone(item));item.versions=versions;gists.set(id,item);return item;}
+ const fetcher=async(url,options={})=>{
+  calls.push({url,options});const u=new URL(url),method=options.method||'GET';
+  if(u.pathname==='/user')return Response.json({login:'tester'});
+  if(u.pathname==='/gists'&&method==='GET'){const page=Number(u.searchParams.get('page')||1);return Response.json([...gists.values()].slice((page-1)*100,page*100));}
+  if(u.pathname==='/gists'&&method==='POST'){const body=JSON.parse(options.body);assert.equal(body.public,false);return Response.json(save((counter+1).toString(16),body.files,body.description));}
+  const [, ,id,version]=u.pathname.split('/'),current=gists.get(id);if(!current)return Response.json({}, {status:404});
+  if(version==='commits')return Response.json(current.history);
+  if(method==='PATCH'){const body=JSON.parse(options.body);return Response.json(save(id,Object.fromEntries(Object.entries({...current.files,...body.files}).filter(([,file])=>file!==null)),body.description));}
+  if(version){const old=current.versions.get(version);return old?Response.json(old):Response.json({}, {status:404});}
+  return Response.json(current);
+ };
+ return {gists,calls,fetcher,save};
+}
+test('backup contains all spaces and fixed credentials, excludes GitHub token/history/browser state',async()=>{
+ const h=fixture();await seed(h);h.data.cloudSync={token:'github-secret'};h.data.networkCaptures={token:'capture-secret'};
+ const backup=await h.store.cloudSnapshot();assert.equal(backup.credentials.length,2);assert.equal(backup.data.siteItems.length,2);assert.equal(backup.credentials[0].value,'a-secret');assert.doesNotMatch(JSON.stringify(backup),/github-secret|capture-secret|history|revision/);
+ assert.throws(()=>validateBackup({...backup,credentials:[{...backup.credentials[0],baseUrl:'https://other.test'}]}));
+ const changed=structuredClone(backup);changed.data.siteItems[0].auth=null;assert.throws(()=>validateBackup(changed));
+});
+test('three-way sync preserves deletions and unrelated edits; conflicts never reveal token values',async()=>{
+ const h=fixture();await seed(h);const base=await h.store.cloudSnapshot(),local=structuredClone(base),remote=structuredClone(base);
+ local.data.siteItems[0].tools.push(tool('local'));remote.data.siteItems[1].tools.push(tool('remote'));
+ let result=mergeBackups(base,local,remote);assert.equal(result.conflicts.length,0);assert.equal(result.backup.data.siteItems[0].tools.length,2);assert.equal(result.backup.data.siteItems[1].tools.length,2);
+ const deleted=structuredClone(base);deleted.data.siteItems=deleted.data.siteItems.filter(s=>s.workspaceId!=='b');deleted.credentials=deleted.credentials.filter(s=>s.workspaceId!=='b');result=mergeBackups(base,deleted,base);assert.equal(result.backup.data.siteItems.length,1);
+ local.credentials[0].value='local-secret';remote.credentials[0].value='remote-secret';result=mergeBackups(base,local,remote);assert.equal(result.conflicts.length,1);assert.doesNotMatch(JSON.stringify(result.conflicts),/local-secret|remote-secret/);
+ const resolved=mergeBackups(base,local,remote,{[result.conflicts[0].key]:'remote'});assert.equal(resolved.backup.credentials[0].value,'remote-secret');
+});
+test('applying snapshot isolates duplicate IDs, keeps same-address local enabled state, new sites pending, stale apply rejected',async()=>{
+ const source=fixture();await seed(source);const snapshot=await source.store.cloudSnapshot(),dest=fixture();await dest.store.forWorkspace('a').upsert({id:'same',name:'old',workspaceId:'a',baseUrl:'https://same.test',enabled:true,allowWrite:false});
+ const expected=await dest.store.cloudSnapshot();await dest.store.applyCloudSnapshot(snapshot,expected,{token:'local-github'},async()=>{});
+ assert.equal(dest.data.siteCredentials.a.same.value,'a-secret');assert.equal(dest.data.siteCredentials.b.same.value,'b-secret');assert.equal(dest.data.siteItems[0].enabled,true);assert.equal(dest.data.siteItems[1].enabled,false);assert.equal(dest.data.siteItems[1].pendingAuthorization,true);
+ await assert.rejects(dest.store.applyCloudSnapshot(snapshot,expected,{},async()=>{}),/本机配置已变化/);
+});
+test('Gist backup/create, remote-only sync, history restore and independent token-free share use real store',async()=>{
+ const h=fixture();await seed(h);const gh=fakeGitHub(),sync=createCloudSync(h.api,h.store,{fetcher:gh.fetcher});
+ h.data.cloudSync={token:'github-secret',account:'tester',authMethod:'oauth',shares:[]};let plan=await sync('plan');assert.equal(plan.empty,true);let state=await sync('execute',{key:plan.key,mode:'local'});const backupId=state.gistId;
+ assert.equal(state.connected,true);assert.doesNotMatch(JSON.stringify(state),/github-secret|a-secret/);
+ const saved=JSON.parse(gh.gists.get(backupId).files[BACKUP_FILE].content);saved.payload.siteItems[0].guide='remote guide';gh.save(backupId,{[BACKUP_FILE]:{content:JSON.stringify(saved)}},'remote');
+ plan=await sync('plan');assert.equal(plan.first,false);await sync('execute',{key:plan.key,mode:'merge'});assert.equal(h.data.siteConfigs.a.same.guide,'remote guide');
+ const history=await sync('history'),oldVersion=history.at(-1).version;await sync('versionDetails',{version:oldVersion});plan=await sync('restoreVersion',{version:oldVersion});await sync('execute',{key:plan.key,mode:'remote'});assert.equal(h.data.siteConfigs.a.same.guide,'');assert.equal(JSON.parse(gh.gists.get(backupId).files[BACKUP_FILE].content).payload.siteItems[0].guide,'remote guide');assert.equal(gh.gists.get(backupId).history.length,3);
+ const before=gh.calls.filter(c=>c.options.method==='PATCH').length;await sync('versionDetails',{version:oldVersion});plan=await sync('restoreVersion',{version:oldVersion});await sync('execute',{key:plan.key,mode:'remote'});assert.equal(gh.calls.filter(c=>c.options.method==='PATCH').length,before);plan=await sync('plan');assert.equal(plan.conflicts.length,0);await sync('execute',{key:plan.key,mode:'merge'});assert.equal(JSON.parse(gh.gists.get(backupId).files[BACKUP_FILE].content).payload.siteItems[0].guide,'');
+ const share=serializeTransfer(exportTransfer(await h.store.load()));state=await sync('publish',{name:'Team',data:share});assert.equal(state.shares.length,1);const sharedFile=JSON.parse(gh.gists.get(state.shares[0].id).files[SHARE_FILE].content);assert.equal(sharedFile.meta.kind,'share');assert.equal(sharedFile.meta.name,'Team');assert.equal(sharedFile.payload.credentials,undefined);assert.notEqual(state.shares[0].id,backupId);assert.doesNotMatch(gh.gists.get(state.shares[0].id).files[SHARE_FILE].content,/a-secret|b-secret|github-secret/);
+ await sync('disconnect');assert.equal((await sync('status')).connected,false);assert.equal(h.data.siteCredentials.a.same.value,'a-secret');assert.ok(gh.gists.has(backupId));
+});
+test('cloud changed since preview rejects writes; local changed rejects execute; bad network cannot mutate local data',async()=>{
+ const h=fixture();await seed(h);const gh=fakeGitHub(),sync=createCloudSync(h.api,h.store,{fetcher:gh.fetcher});h.data.cloudSync={token:'gh',account:'tester',authMethod:'oauth',shares:[]};let plan=await sync('plan');const state=await sync('execute',{key:plan.key,mode:'local'});
+ plan=await sync('plan');const old=gh.gists.get(state.gistId);gh.save(state.gistId,old.files,'other device');const writes=gh.calls.filter(c=>c.options.method==='PATCH').length;await assert.rejects(sync('execute',{key:plan.key,mode:'merge'}),/云端已被其他设备更新/);assert.equal(gh.calls.filter(c=>c.options.method==='PATCH').length,writes);
+ plan=await sync('plan');await h.store.forWorkspace('a').saveGuide('same',3,'changed');await assert.rejects(sync('execute',{key:plan.key,mode:'merge'}),/本机配置已变化/);
+ const before=await h.store.cloudSnapshot(),failed=createCloudSync(h.api,h.store,{fetcher:async()=>Response.json({}, {status:503})});await assert.rejects(failed('plan'),/HTTP 503/);assert.deepEqual(await h.store.cloudSnapshot(),before);
+});
+test('Gist URL validation and truncated raw content do not forward GitHub credentials',async()=>{
+ assert.equal(gistId('https://gist.github.com/person/abcdef'),'abcdef');for(const bad of ['https://evil.test/abcdef','https://gist.github.com.evil.test/abcdef','../secret'])assert.throws(()=>gistId(bad));
+ const calls=[],c=createGistClient('secret',async(url,o)=>{calls.push({url,o});return url.startsWith('https://api.github.com')?Response.json({id:'abc',history:[{version:'v'}],files:{[SHARE_FILE]:{truncated:true,raw_url:'https://gist.githubusercontent.com/user/raw/file'}}}):new Response(JSON.stringify(serializeTransferFile({workspaces:[],groups:[],sites:[]},{kind:'share',name:'Test'})));});
+ assert.equal((await c.read('abc',SHARE_FILE)).content.meta.kind,'share');assert.equal(calls[1].o.headers.Authorization,undefined);
+});
+test('DELETE handles 204, stale share revisions cannot delete, API errors do not echo credential bodies',async()=>{
+ let deleted=false;const client=createGistClient('secret',async(url,o)=>{
+  if(o.method==='DELETE'){deleted=true;return new Response(null,{status:204});}
+  return Response.json({id:'abc',history:[{version:'latest'}],files:{[SHARE_FILE]:{content:JSON.stringify(serializeTransferFile({workspaces:[],groups:[],sites:[]},{kind:'share',name:'Test'}))}}});
+ });
+ await assert.rejects(client.remove('abc',SHARE_FILE,'stale'),/云端分享已变化/);assert.equal(deleted,false);await client.remove('abc',SHARE_FILE,'latest');assert.equal(deleted,true);
+ const bad=createGistClient('secret',async()=>new Response('token=secret',{status:401}));await assert.rejects(bad.user(),e=>/HTTP 401/.test(e.message)&&!e.message.includes('secret'));
+});
+test('delete-vs-modified tool produces a conflict and never silently revives a deleted site',async()=>{
+ const h=fixture();await seed(h);const base=await h.store.cloudSnapshot(),local=structuredClone(base),remote=structuredClone(base);local.data.siteItems=local.data.siteItems.filter(s=>s.workspaceId!=='a');local.credentials=local.credentials.filter(c=>c.workspaceId!=='a');remote.data.siteItems[0].tools[0].description='Changed';
+ const result=mergeBackups(base,local,remote);assert.equal(result.conflicts.length,1);assert.equal(result.conflicts[0].kind,'tool');assert.equal(result.conflicts[0].localDeleted,true);
+ const deleted=mergeBackups(base,local,remote,{[result.conflicts[0].key]:'local'});assert.equal(deleted.backup.data.siteItems.some(s=>s.workspaceId==='a'),false);
+ assert.throws(()=>mergeBackups(base,local,remote,{[result.conflicts[0].key]:'remote'}),/站点删除与子项修改/);
+});
+test('preview survives service worker restart, disconnect clears the pending snapshot',async()=>{
+ const h=fixture(),session={};h.api.storage.session={set:async v=>Object.assign(session,structuredClone(v)),get:async()=>structuredClone(session),remove:async k=>{delete session[k];}};await seed(h);const gh=fakeGitHub();let sync=createCloudSync(h.api,h.store,{fetcher:gh.fetcher});h.data.cloudSync={token:'github',account:'tester',authMethod:'oauth',shares:[]};const plan=await sync('plan');assert.ok(session.cloudSyncPlan);
+ sync=createCloudSync(h.api,h.store,{fetcher:gh.fetcher});await sync('execute',{key:plan.key,mode:'local'});assert.equal(session.cloudSyncPlan,undefined);
+ await sync('plan');await sync('disconnect');assert.equal(session.cloudSyncPlan,undefined);
+});
+test('automatic discovery reuses backup after disconnect, ignores shares, and never creates another backup',async()=>{
+ const h=fixture();await seed(h);const gh=fakeGitHub();let sync=createCloudSync(h.api,h.store,{fetcher:gh.fetcher});h.data.cloudSync={token:'gh',account:'tester',authMethod:'oauth',shares:[]};let plan=await sync('plan');const saved=await sync('execute',{key:plan.key,mode:'local'});await sync('disconnect');
+ h.data.cloudSync={token:'new-gh',account:'tester',authMethod:'oauth',shares:[]};gh.save('abc',{[SHARE_FILE]:{content:JSON.stringify(serializeTransferFile({workspaces:[],groups:[],sites:[]},{kind:'share',name:'Test'}))}},'SiteBridge personal backup');sync=createCloudSync(h.api,h.store,{fetcher:gh.fetcher});const state=await sync('discoverBackup');assert.equal(state.gistId,saved.gistId);assert.equal(state.backupCandidates.length,0);assert.equal(gh.calls.filter(c=>c.options.method==='POST').length,1);plan=await sync('plan');assert.equal(plan.empty,false);assert.equal(plan.first,true);
+});
+test('multiple backups require explicit choice and invalid candidate cannot be selected',async()=>{
+ const h=fixture();await seed(h);const gh=fakeGitHub(),backup=await h.store.cloudSnapshot();for(const id of ['a1','b2'])gh.save(id,{[BACKUP_FILE]:{content:JSON.stringify(serializeBackup(backup))}},'SiteBridge personal backup');h.data.cloudSync={token:'gh',account:'tester',authMethod:'oauth',shares:[]};const sync=createCloudSync(h.api,h.store,{fetcher:gh.fetcher});let state=await sync('discoverBackup');assert.equal(state.backupCandidates.length,2);assert.equal(state.gistId,'');assert.equal((await sync('plan')).chooseBackup,true);await assert.rejects(sync('selectBackup',{id:'dead'}),/请选择/);state=await sync('selectBackup',{id:'b2'});assert.equal(state.gistId,'b2');assert.equal((await sync('plan')).first,true);assert.equal(gh.calls.filter(c=>c.options.method==='POST').length,0);
+});
+test('backup discovery paginates and network failure cannot be treated as an empty account',async()=>{
+ const calls=[],f=async url=>{calls.push(url);return Response.json(new URL(url).searchParams.get('page')==='1'?Array.from({length:100},(_,i)=>({id:(i+1).toString(16),description:'unrelated',files:{}})):[{id:'abc',description:'SiteBridge personal backup',files:{[BACKUP_FILE]:{}}}]);};const found=await createGistClient('gh',f).findBackups();assert.equal(found[0].id,'abc');assert.equal(calls.length,2);
+ const h=fixture();await seed(h);h.data.cloudSync={token:'gh',account:'tester',authMethod:'oauth'};const sync=createCloudSync(h.api,h.store,{fetcher:async()=>Response.json({}, {status:503})});await assert.rejects(sync('plan'),/HTTP 503/);assert.equal(h.data.cloudSync.gistId,undefined);
+});
+
+test('backup file uses meta and payload; metadata does not affect merge and device identity stays local',async()=>{
+ const h=fixture();await seed(h);const snapshot=await h.store.cloudSnapshot(),meta={updatedAt:123,deviceId:'device-a',deviceName:'My Mac',appVersion:'0.23.4'},file=serializeBackup(snapshot,meta);
+ assert.deepEqual(Object.keys(file),['meta','payload']);assert.equal(file.meta.encrypted,false);assert.equal(file.meta.schemaVersion,1);assert.equal(file.payload.workspaces.length,2);assert.deepEqual(validateBackup(file),snapshot);assert.deepEqual(readBackupMetadata(file),{format:'site-bridge',schemaVersion:1,kind:'backup',name:'SiteBridge personal backup',...meta,encrypted:false});
+ assert.deepEqual(mergeBackups(snapshot,snapshot,{...file,meta:{...file.meta,updatedAt:456,deviceId:'device-b'}}).backup,snapshot);
+ assert.throws(()=>validateBackup({...file,meta:{...file.meta,encrypted:true}}));assert.throws(()=>validateBackup({...file,meta:{...file.meta,schemaVersion:99}}));
+ const gh=fakeGitHub(),sync=createCloudSync(h.api,h.store,{fetcher:gh.fetcher});h.data.cloudSync={token:'gh',account:'tester',authMethod:'oauth'};let plan=await sync('plan');const state=await sync('execute',{key:plan.key,mode:'local'});const first=JSON.parse(gh.gists.get(state.gistId).files[BACKUP_FILE].content);await h.store.forWorkspace('a').saveGuide('same',3,'new guide');plan=await sync('plan');await sync('execute',{key:plan.key,mode:'merge'});const second=JSON.parse(gh.gists.get(state.gistId).files[BACKUP_FILE].content);assert.equal(first.meta.deviceId,second.meta.deviceId);assert.equal(second.meta.deviceId,h.data.cloudDevice.id);assert.equal(second.payload.cloudDevice,undefined);
+});
+test('history bypasses cache and includes latest head even if commits endpoint lags',async()=>{
+ const requests=[];const client=createGistClient('token',async(url,options)=>{requests.push(options);return Response.json(url.includes('/commits?')?[{version:'older',committed_at:'2026-11-26T00:00:00Z'}]:{history:[{version:'latest',committed_at:'2026-11-27T00:00:00Z'}]});});
+ const history=await client.history('abc');assert.deepEqual(history.map(x=>x.version),['latest','older']);assert.equal(history[0].current,true);assert.equal(history[1].current,false);assert.ok(requests.every(x=>x.cache==='no-store'));
+});
+test('each successful sync uploads a fresh snapshot even when configurations are unchanged',async()=>{
+ const h=fixture();await seed(h);const gh=fakeGitHub(),sync=createCloudSync(h.api,h.store,{fetcher:gh.fetcher});h.data.cloudSync={token:'gh',account:'tester',authMethod:'oauth'};
+ let plan=await sync('plan');const state=await sync('execute',{key:plan.key,mode:'local'}),first=JSON.parse(gh.gists.get(state.gistId).files[BACKUP_FILE].content);
+ plan=await sync('plan');assert.equal(plan.changed,false);await sync('execute',{key:plan.key,mode:'merge'});
+ const current=gh.gists.get(state.gistId),second=JSON.parse(current.files[BACKUP_FILE].content);assert.equal(current.history.length,2);assert.equal(gh.calls.filter(c=>c.options.method==='PATCH').length,1);assert.deepEqual(second.payload,first.payload);assert.ok(second.meta.updatedAt>=first.meta.updatedAt);
+});
+test('version details report workspace and tool counts without exposing credentials or writing cloud data',async()=>{
+ const h=fixture();await seed(h);const gh=fakeGitHub(),backup=await h.store.cloudSnapshot(),file=serializeBackup(backup,{updatedAt:123,deviceId:'device',deviceName:'My Mac',appVersion:'0.23.4'});const gist=gh.save('abc',{[BACKUP_FILE]:{content:JSON.stringify(file)}},'SiteBridge personal backup');h.data.cloudSync={token:'gh',account:'tester',authMethod:'oauth',gistId:'abc'};const sync=createCloudSync(h.api,h.store,{fetcher:gh.fetcher});const details=await sync('versionDetails',{version:gist.history[0].version});assert.deepEqual(details.counts,{workspaces:2,groups:0,sites:2,tools:2});assert.equal(details.workspaces[0].tools,1);assert.equal(details.meta.deviceName,'My Mac');assert.doesNotMatch(JSON.stringify(details),/a-secret|b-secret|deviceId|credentials/);assert.equal(gh.calls.filter(c=>c.options.method).length,0);
+});
+
+test('restoring the inspected version makes no network calls, including with an expired access token',async()=>{
+ const h=fixture();await seed(h);const gh=fakeGitHub(),backup=await h.store.cloudSnapshot(),saved=gh.save('abc',{[BACKUP_FILE]:{content:JSON.stringify(serializeBackup(backup))}},'SiteBridge personal backup');h.data.cloudSync={token:'gh',account:'tester',authMethod:'oauth',gistId:'abc'};const sync=createCloudSync(h.api,h.store,{fetcher:gh.fetcher}),version=saved.history[0].version;
+ await sync('versionDetails',{version});const calls=gh.calls.length;h.data.cloudSync.tokenExpiresAt=Date.now()-1;const plan=await sync('restoreVersion',{version});await sync('execute',{key:plan.key,mode:'remote'});assert.equal(gh.calls.length,calls);
+ await assert.rejects(sync('restoreVersion',{version:'f'.repeat(40)}),/预览已过期/);assert.equal(gh.calls.length,calls);
+});
+test('saved restore strategy preserves local additions in merge mode and removes them in complete mode without network',async()=>{
+ const h=fixture();await seed(h);const gh=fakeGitHub(),historical=await h.store.cloudSnapshot(),gist=gh.save('abc',{[BACKUP_FILE]:{content:JSON.stringify(serializeBackup(historical))}},'SiteBridge personal backup');h.data.cloudSync={token:'gh',account:'tester',authMethod:'oauth',gistId:'abc'};const sync=createCloudSync(h.api,h.store,{fetcher:gh.fetcher}),version=gist.history[0].version;
+ const a=h.store.forWorkspace('a');await a.upsert({id:'new-site',name:'Local new',baseUrl:'https://new.test',enabled:true,allowWrite:false,workspaceId:'a'});await a.saveTool('same',3,undefined,tool('local_only'));await a.saveGuide('same',4,'local edit');
+ assert.equal((await sync('status')).restoreStrategy,'merge');await sync('versionDetails',{version});const calls=gh.calls.length;let plan=await sync('restoreVersion',{version,strategy:'merge'});await sync('execute',{key:plan.key,mode:'remote'});let local=await h.store.load();assert.ok(local.sites.find(s=>s.id==='new-site'));assert.equal(local.configsByWorkspace.a.same.guide,'');assert.ok(local.configsByWorkspace.a.same.tools.find(t=>t.name==='local_only'));assert.equal(gh.calls.length,calls);
+ await assert.rejects(sync('restoreVersion',{version,strategy:'invalid'}),/无效/);plan=await sync('restoreVersion',{version,strategy:'replace'});assert.equal((await sync('status')).restoreStrategy,'merge');await sync('execute',{key:plan.key,mode:'remote'});local=await h.store.load();assert.equal(local.sites.some(s=>s.id==='new-site'),false);assert.equal(local.configsByWorkspace.a.same.tools.some(t=>t.name==='local_only'),false);assert.equal(gh.calls.length,calls);
+ await sync('saveRestoreStrategy',{strategy:'replace'});await sync('restoreVersion',{version,strategy:'merge'});assert.equal((await sync('status')).restoreStrategy,'replace');await sync('disconnect');assert.equal((await sync('status')).restoreStrategy,'replace');await assert.rejects(sync('saveRestoreStrategy',{strategy:'invalid'}),/无效/);
+});
+test('restore merge keeps workspace-scoped identities and local-only credentials; historical tools and credentials win',async()=>{
+ const {restoreBackup}=await import('../shared/cloud-sync.js');const h=fixture();await seed(h);const history=await h.store.cloudSnapshot(),local=structuredClone(history);local.credentials[0].value='new local secret';local.data.siteItems[0].tools[0].description='local changed';local.data.siteItems[1].tools.push(tool('local_new'));
+ local.data.workspaces.push({id:'new',name:'Local workspace'});local.data.siteItems.push({...structuredClone(local.data.siteItems[0]),workspaceId:'new'});local.credentials.push({...structuredClone(local.credentials[0]),workspaceId:'new'});
+ const result=restoreBackup(local,history,'merge');assert.equal(result.data.workspaces.length,3);assert.equal(result.credentials.find(c=>c.workspaceId==='a').value,'a-secret');assert.equal(result.credentials.find(c=>c.workspaceId==='new').value,'new local secret');assert.equal(result.data.siteItems.find(s=>s.workspaceId==='a').tools[0].description,'query');assert.ok(result.data.siteItems.find(s=>s.workspaceId==='b').tools.find(t=>t.name==='local_new'));
+ assert.deepEqual(restoreBackup(local,history,'replace'),history);
+});
+
+test('sync strategy preference saves locally without running sync',async()=>{
+ const h=fixture();const gh=fakeGitHub(),sync=createCloudSync(h.api,h.store,{fetcher:gh.fetcher});
+ assert.equal((await sync('status')).syncStrategy,'merge');
+ await sync('saveSyncStrategy',{strategy:'local'});assert.equal((await sync('status')).syncStrategy,'local');assert.equal(gh.calls.length,0);
+ await assert.rejects(sync('saveSyncStrategy',{strategy:'invalid'}),/无效/);
+});
+test('Gist readers only accept current filenames and envelopes, without fallback or migration writes',async()=>{
+ const h=fixture();await seed(h);const gh=fakeGitHub(),backup=await h.store.cloudSnapshot();gh.save('abc',{'sitebridge.backup.json':{content:JSON.stringify(serializeBackup(backup))}},'SiteBridge personal backup');gh.save('def',{'sitebridge.sitebridge':{content:'{}'}},'SiteBridge · Old');
+ const client=createGistClient('gh',gh.fetcher);assert.deepEqual(await client.findBackups(),[]);await assert.rejects(client.read('abc',BACKUP_FILE),/没有/);await assert.rejects(client.read('def',SHARE_FILE),/没有/);await assert.rejects(client.write('abc',BACKUP_FILE,serializeBackup(backup),'v','Backup'),/没有/);
+ gh.save('aaa',{[BACKUP_FILE]:{content:JSON.stringify(backup)}},'SiteBridge personal backup');gh.save('ddd',{[SHARE_FILE]:{content:JSON.stringify(serializeTransfer(exportTransfer(await h.store.load())))}},'SiteBridge · Flat');await assert.rejects(client.read('aaa',BACKUP_FILE));await assert.rejects(client.read('ddd',SHARE_FILE));assert.equal(gh.calls.some(c=>c.options.method==='PATCH'),false);
+});
+test('published JSON share is consumed by subscriptions and updates on the same Gist link',async()=>{
+ const h=fixture();await seed(h);const gh=fakeGitHub(),sync=createCloudSync(h.api,h.store,{fetcher:gh.fetcher});h.data.cloudSync={token:'gh',account:'tester',authMethod:'oauth'};const shared=await sync('publish',{name:'Team JSON',data:serializeTransfer(exportTransfer(await h.store.load()))}),id=shared.shares[0].id;
+ const preview=await sync('subscriptionRead',{gist:'https://gist.github.com/tester/'+id}),plan=await sync('subscriptionPlan',{previewKey:preview.key,name:'Subscribed team',scope:{spaces:['a'],groups:[],sites:[],tools:[]}});await sync('subscriptionApply',{key:plan.key});const sub=(await sync('status')).subscriptions[0],wid=sub.spaces.a.workspaceId;assert.notEqual(wid,'a');assert.equal(h.data.siteConfigs[wid].same.tools.length,1);assert.equal(h.data.siteCredentials[wid].same,undefined);
+ await h.store.forWorkspace('a').saveGuide('same',3,'New source guide');await sync('publish',{id,name:'Renamed JSON',data:serializeTransfer(exportTransfer({...await h.store.load(),workspaces:(await h.store.load()).workspaces.filter(w=>w.id!==wid),sites:(await h.store.load()).sites.filter(s=>s.workspaceId!==wid),groups:[],siteItems:(await h.store.load()).siteItems.filter(i=>i.workspaceId!==wid)}))});const update=await sync('subscriptionPlan',{id:sub.id});await sync('subscriptionApply',{key:update.key});assert.equal(h.data.siteConfigs[wid].same.guide,'New source guide');assert.equal((await sync('status')).shares[0].id,id);assert.equal(JSON.parse(gh.gists.get(id).files[SHARE_FILE].content).meta.name,'Renamed JSON');
+});
+test('saved local and remote strategies control full sync, and the plan freezes the selected strategy',async()=>{
+ const h=fixture();await seed(h);const gh=fakeGitHub(),base=await h.store.cloudSnapshot(),remote=structuredClone(base);remote.data.siteItems[0].guide='Remote guide';gh.save('abc',{[BACKUP_FILE]:{content:JSON.stringify(serializeBackup(remote))}},'SiteBridge personal backup');h.data.cloudSync={token:'gh',account:'tester',authMethod:'oauth',gistId:'abc',base,baseGistId:'abc'};const sync=createCloudSync(h.api,h.store,{fetcher:gh.fetcher});
+ await h.store.forWorkspace('a').saveGuide('same',3,'Local guide');await h.store.forWorkspace('a').upsert({id:'local-only',workspaceId:'a',name:'Local extra',baseUrl:'https://extra.test',enabled:true,allowWrite:false});await sync('saveSyncStrategy',{strategy:'local'});
+ let plan=await sync('plan');assert.equal(plan.strategy,'local');await sync('saveSyncStrategy',{strategy:'remote'});await sync('execute',{key:plan.key});let saved=JSON.parse(gh.gists.get('abc').files[BACKUP_FILE].content);assert.equal(saved.payload.siteItems[0].guide,'Local guide');assert(saved.payload.siteItems.some(i=>i.id==='local-only'));assert.equal((await sync('status')).syncStrategy,'remote');
+ gh.save('abc',{[BACKUP_FILE]:{content:JSON.stringify(serializeBackup(remote))}},'SiteBridge personal backup');plan=await sync('plan');assert.equal(plan.strategy,'remote');await sync('execute',{key:plan.key});const local=await h.store.load();assert.equal(local.configsByWorkspace.a.same.guide,'Remote guide');assert.equal(local.sites.some(s=>s.id==='local-only'),false);
+});
+test('saved merge strategy requires conflict resolution and explicit override does not change the default',async()=>{
+ const h=fixture();await seed(h);const gh=fakeGitHub(),base=await h.store.cloudSnapshot(),remote=structuredClone(base);remote.data.siteItems[0].guide='Remote edit';gh.save('abc',{[BACKUP_FILE]:{content:JSON.stringify(serializeBackup(remote))}},'SiteBridge personal backup');h.data.cloudSync={token:'gh',account:'tester',authMethod:'oauth',gistId:'abc',base,baseGistId:'abc'};await h.store.forWorkspace('a').saveGuide('same',3,'Local edit');const sync=createCloudSync(h.api,h.store,{fetcher:gh.fetcher}),plan=await sync('plan');assert.equal(plan.strategy,'merge');assert.equal(plan.conflicts.length,1);await assert.rejects(sync('execute',{key:plan.key}),/全部冲突/);assert.equal(gh.calls.some(c=>c.options.method==='PATCH'),false);await sync('execute',{key:plan.key,mode:'local'});assert.equal((await sync('status')).syncStrategy,'merge');assert.equal(JSON.parse(gh.gists.get('abc').files[BACKUP_FILE].content).payload.siteItems[0].guide,'Local edit');
+});
+test('remote strategy without cloud backup and invalid execution mode never fall back to uploading local data',async()=>{
+ const h=fixture();await seed(h);const gh=fakeGitHub(),sync=createCloudSync(h.api,h.store,{fetcher:gh.fetcher});h.data.cloudSync={token:'gh',account:'tester',authMethod:'oauth'};const before=await h.store.cloudSnapshot();await sync('saveSyncStrategy',{strategy:'remote'});let plan=await sync('plan');assert.equal(plan.strategy,'remote');await assert.rejects(sync('execute',{key:plan.key}),/云端尚无备份/);assert.equal(gh.calls.some(c=>c.options.method==='POST'),false);assert.deepEqual(await h.store.cloudSnapshot(),before);await sync('saveSyncStrategy',{strategy:'local'});plan=await sync('plan');await assert.rejects(sync('execute',{key:plan.key,mode:'bad'}),/无效的同步策略/);await sync('execute',{key:plan.key});assert.equal(gh.gists.size,1);
+});

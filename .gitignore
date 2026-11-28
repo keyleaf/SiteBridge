@@ -1,0 +1,8 @@
+node_modules/
+dist/
+.runtime/
+*.log
+extension/packages.generated.js
+extension/script-worker.generated.js
+test-results/
+playwright-report/

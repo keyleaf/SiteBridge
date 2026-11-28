@@ -1,0 +1,51 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import http from 'node:http';
+import {once} from 'node:events';
+import vm from 'node:vm';
+import {createToolHandler} from '../extension/handlers.js';
+
+test('无标签页时公开/固定 Token 请求均在后台完成，模式显式保存，不失败切换重试',async t=>{
+  const hits=[];const server=http.createServer((req,res)=>{
+    hits.push({url:req.url,method:req.method,token:req.headers.authorization});
+    if(req.url==='/app/redirect'){res.writeHead(302,{Location:'/app/echo'});return res.end();}
+    if(req.url==='/app/denied'){res.writeHead(403);return res.end('denied');}
+    res.setHeader('Content-Type','application/json');res.end(JSON.stringify({ok:true}));
+  });server.listen(0,'127.0.0.1');await once(server,'listening');t.after(()=>server.close());
+  const baseUrl='http://127.0.0.1:'+server.address().port+'/app';
+  const data={sites:[{id:'s',name:'test',baseUrl,enabled:true,allowWrite:false}]};
+  let tabReads=0,injections=0,hasTab=false,permitted=true;
+  globalThis.chrome={runtime:{getURL:p=>'chrome-extension://fixture/'+p},storage:{local:{get:async()=>structuredClone(data),set:async value=>Object.assign(data,structuredClone(value))}},permissions:{contains:async()=>permitted},tabs:{query:async()=>{tabReads++;return hasTab?[{id:1,url:baseUrl+'/',active:true}]:[];}},scripting:{executeScript:async({func,args})=>{
+    injections++;
+    return [{result:await vm.runInNewContext('('+func.toString()+')(input)',{input:args[0],location:new URL(baseUrl+'/'),URL,URLSearchParams,fetch,TextEncoder,TextDecoder,AbortSignal,localStorage:{getItem:()=>JSON.stringify({accessToken:'dynamic'}),length:1,key:()=> 'token'}})}];
+  }}};t.after(()=>{delete globalThis.chrome;});
+  const handler=createToolHandler([],()=>({headers:async()=>{throw new Error('不应隐式复用捕获');}}));
+  await handler('manage',{operation:'workspace'});
+  const revision=()=>data.siteConfigs.default.s.revision;
+  const call=(path='/echo',extra={})=>handler('call_tool',{name:'site_request',arguments:{siteId:'s',path,...extra}});
+  const save=(auth,fixedToken)=>handler('manage',{operation:'save_auth',siteId:'s',revision:revision(),auth,...(fixedToken?{fixedToken}:{})});
+  assert.equal((await call()).status,200);assert.equal(tabReads,0);assert.equal(injections,0);
+  const fixed={kind:'token',source:{type:'fixed'},target:{type:'header',name:'Authorization',prefix:'Bearer '}};
+  await save(fixed,'fixture');assert.equal((await call()).status,200);assert.equal(hits.at(-1).token,'Bearer fixture');assert.equal(tabReads,0);
+  const tool={name:'echo',description:'echo',inputSchema:{type:'object',properties:{},required:[],additionalProperties:false},request:{method:'GET',path:'/echo'},response:{format:'json'},enabled:true};
+  await handler('manage',{operation:'save_tool',siteId:'s',revision:revision(),tool});
+  assert.equal((await handler('call_tool',{name:'call_site_tool',arguments:{siteId:'s',name:'echo'}})).data.ok,true);assert.equal(tabReads,0);
+  const before=hits.length;
+  await assert.rejects(call('/redirect',{method:'POST',body:'{}'}));assert.equal(hits.length,before+1);assert.equal(injections,0);
+  await assert.rejects(call('/denied'),/认证|登录|权限|无权/);assert.equal(hits.length,before+2);assert.equal(injections,0);
+  hasTab=true;
+  await save({kind:'token',source:{type:'storage',area:'localStorage',key:'token',valueType:'json',field:'accessToken'},target:{type:'header',name:'Authorization',prefix:'Bearer '}});
+  assert.equal((await call()).status,200);assert.equal(hits.at(-1).token,'Bearer dynamic');assert.equal(injections,2);
+  hasTab=false;await assert.rejects(call(),/open_site/);
+  const count=hits.length;permitted=false;await assert.rejects(call(),/未授权/);assert.equal(hits.length,count);
+  permitted=true;const snapshot=structuredClone(data);await assert.rejects(save({kind:'invalid'}));assert.deepEqual(data,snapshot);
+});
+
+test('后台请求允许浏览器携带 Cookie，页面请求仍用同源 Cookie，后台不读 location',async()=>{
+  const {requestOnPage}=await import('../extension/request-page.js');
+  let options;
+  const common={baseUrl:'https://site.test/app',endpoint:'https://site.test/app/echo',method:'GET',executionContext:'background'};
+  const result=await vm.runInNewContext('('+requestOnPage.toString()+')(input)',{input:common,URL,TextEncoder,TextDecoder,AbortSignal,fetch:async(url,opts)=>{options=opts;return new Response('{}');}});
+  assert.equal(result.result.status,200);assert.equal(options.credentials,'include');assert.equal(options.redirect,'error');
+  const escaped=await vm.runInNewContext('('+requestOnPage.toString()+')(input)',{input:{...common,endpoint:'https://other.test/app/echo'},URL});assert.match(escaped.error,/越出/);
+});

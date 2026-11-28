@@ -1,0 +1,43 @@
+{
+  "manifest_version": 3,
+  "incognito": "spanning",
+  "name": "SiteBridge",
+  "version": "0.28.0",
+  "description": "使用浏览器登录态调用已授权站点接口，支持专用工具和网络请求探索。",
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEApzdmFQSXqs0XXukTNa7Z52oacSrdZylvLpYOsCA+Ylzpm/TLZigyl0aCa8h9AXmlI3Ui5VK/stUUEuUveUsW1i9C7f0DeY+e5j/YyQ8RXHEeb/saVx6DbDTzhgenJHcxyqTYbJr1JDSKEHPNoFuozaZ7KdZgkM10+7XjFDK9DjN9FFqDkEGoLkmGy49KM0RvdzWLlkcB/RMbESH5/MLZOXIBQR9SzQrWPV1PQ7fbl3ZUIJDI5j5wMjlYfjIbwaOe6qWPoy7rU/bqvI5j1aNxAbOGLjwc5sPj13wuenkdd+70VD/mmqi13/GUdtmsZedY1zisdaBttLIPofjGS9IpCQIDAQAB",
+  "permissions": [
+    "storage",
+    "scripting",
+    "nativeMessaging",
+    "webRequest",
+    "offscreen"
+  ],
+  "optional_permissions": [
+    "cookies",
+    "bookmarks"
+  ],
+  "optional_host_permissions": [
+    "http://*/*",
+    "https://*/*"
+  ],
+  "background": {
+    "service_worker": "background.js",
+    "type": "module"
+  },
+  "action": {
+    "default_title": "打开 SiteBridge 管理页"
+  },
+  "options_ui": {
+    "page": "options.html",
+    "open_in_tab": true
+  },
+  "sandbox": {
+    "pages": [
+      "script-sandbox.html"
+    ]
+  },
+  "content_security_policy": {
+    "extension_pages": "script-src 'self'; object-src 'none'",
+    "sandbox": "sandbox allow-scripts; default-src 'none'; script-src 'self' 'unsafe-eval' blob:; worker-src blob:; connect-src 'none';"
+  }
+}

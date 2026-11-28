@@ -1,0 +1,95 @@
+# SiteBridge
+
+通过 Chrome 登录态调用已授权网站的接口，将网站能力提供给 MCP 客户端。
+
+当前版本 **0.28.0**。管理界面使用 **Vue 3 + Element Plus + Vite**，后台、Native Messaging、MCP 与数据模型沿用原有实现。此目录是独立项目，不依赖原项目目录。
+
+## 开发与构建
+
+需要 Node.js 22.12 或更高版本。
+
+```bash
+npm ci
+npm run dev
+npm run build
+```
+
+`npm run dev` 用于页面布局开发。网站授权、登录态、Chrome 扩展 API 和 Native Messaging 必须在真实扩展中验证；开发服务器不会模拟真实业务数据或认证。
+
+构建输出在 `dist/`，其中 `dist/extension/` 为可加载的 Chrome 扩展，`dist/runtime/` 为桥接程序。完整分发包还包含当前平台与架构的 Node 和安装脚本。
+
+## 安装与更新
+
+```bash
+npm run install:host
+```
+
+安装到 `~/.site-bridge/` 的固定目录，扩展位于 `~/.site-bridge/extension/`，MCP 启动器位于 `~/.site-bridge/mcp.sh`。没有 current 软链或运行时版本切换。
+
+1. 打开 `chrome://extensions`，启用开发者模式。
+2. 加载 `~/.site-bridge/extension/`，或重新加载原先从此目录安装的扩展。
+3. MCP 客户端配置 `site-bridge`，命令填写安装器输出的 `mcp.sh` 绝对路径。
+4. 更新后重新加载扩展并重连 MCP。保持相同扩展 ID，无需卸载扩展；卸载会删除 Chrome 中的本地配置。
+
+固定公钥保持扩展身份。Native Host 注册名保留 `com.chrome_mcp_bridge.host`，避免破坏现有连接。分发安装支持 macOS、Linux；Windows 安装与真实机器验证待完成。不同平台或架构的分发包不能混用。
+
+## 功能与数据边界
+
+- 工作空间隔离站点配置，AI 默认空间与管理页浏览空间独立。条目使用工作空间 ID 与条目 ID 共同定位。
+- 站点与分组以卡片展示，支持多级分组、拖拽排序、移入及拖到站点上创建分组。
+- 工具采用标准 JSON Schema 参数定义；API 请求支持独立的请求前与响应后钩子，自定义 JavaScript 工具单独配置执行脚本。
+- 内置工具单独展示。客户端通过固定入口按需发现和调用站点工具，不发布全部网站工具定义。
+- 网站授权由 Chrome 管理；Cookie、书签读取权限在设置中独立开启。浏览器自动携带 Cookie 不依赖 Cookie 读取权限。
+- 动态 localStorage、sessionStorage 认证需要网站页面上下文；公开接口与固定 Token 可从后台请求。不建立动态 Token 缓存。
+- 订阅内容只读，支持本地空间别名、范围选择、更新预览及复制为本地内容。
+- 中文、英文及跟随系统／浅色／深色主题使用共享页面配置。
+
+配置保存在 `chrome.storage.local`。本次 UI 重构不改变存储结构，也不添加站点配置历史或本地撤销版本。`revision` 用于并发修改检查。
+
+## 导入、导出、备份与分享
+
+统一使用 JSON `meta + payload` 外壳，根据 `meta.kind` 判断用途：
+
+| 用途 | 文件名 | 行为 |
+| --- | --- | --- |
+| 本地导出 | `sitebridge.export.json` | 可选择空间、目录、站点及工具，自动保留所属层级 |
+| 分享 | `sitebridge.share.json` | 独立 Gist，可选择范围与更新；不包含个人备份凭据 |
+| 个人备份 | `sitebridge.back.json` | 完整配置，包含固定站点凭据与订阅关系 |
+
+工作空间页导入保留文件中的空间；站点管理页导入到当前空间。合并按空间／条目 ID 和站点内工具 name 处理。新导入站点仍需本机授权。
+
+GitHub 使用 OAuth Device Flow，GitHub 登录 Token 与个人备份绑定地址只保存在本机。分享链接可由取得链接的人读取；Secret Gist 不等于受身份保护的私有仓库。
+
+同步支持合并、本机优先和云端优先策略；历史恢复使用独立恢复策略，并允许单次调整。恢复只修改本机，不自动上传。版本概要读取后的数据用于确认恢复，确认时不重复下载同一版本。
+
+当前文件保持明文，尚未实现加密。只接受当前统一格式，不兼容开发阶段旧格式。
+
+## 代码结构
+
+| 目录 | 职责 |
+| --- | --- |
+| `ui/src/App.vue` | 应用壳、导航、共享主题与语言、空间切换 |
+| `ui/src/core/` | 响应式状态、路由、后台消息、权限与偏好 |
+| `ui/src/views/` | 概览、空间、站点、工具、设置、云同步与分享 |
+| `ui/src/components/` | 面包屑、分组选择、工具／认证编辑、导入导出预览 |
+| `extension/` | Chrome 后台、请求执行、认证、捕获、数据存储、Gist 与沙箱 |
+| `shared/` | 工具定义、校验、工作空间、传输格式与订阅模型 |
+| `src/` | MCP 服务、Native Host 与连接协议 |
+| `scripts/` | 构建、分发和安装 |
+| `test/` | 后台、数据、协议与安全边界测试 |
+| `test-ui/` | Vue 界面浏览器回归 |
+
+旧的 options.js DOM 界面及旧页面控制器已移除，构建不再包含两套 UI。Vue 通过现有后台消息接口读写数据；Element Plus 统一表单、下拉框、表格、树、对话框、确认框和加载反馈。
+
+## 验证
+
+```bash
+npm test
+npm run test:ui
+```
+
+浏览器测试需安装 Chrome，默认使用 `chrome` channel；可通过 `PLAYWRIGHT_CHANNEL` 指定其他已安装通道。测试使用隔离浏览器会话、真实后台存储处理器与内存数据，不读取个人浏览器配置，不调用真实业务接口。
+
+后台测试覆盖数据隔离、授权、钩子与脚本、导入导出、备份合并、恢复和订阅等行为；UI 回归覆盖目录导航、保存、弹窗取消、主题语言、权限开关、分享页切换和导出预览。真实 GitHub OAuth／Gist 网络及真实网站登录态仍需在重载扩展后联调。
+
+后续工作见 [开发待办](需求草案.md)。

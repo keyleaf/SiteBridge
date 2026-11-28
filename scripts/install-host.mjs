@@ -1,0 +1,93 @@
+import fs from "node:fs/promises";
+import path from "node:path";
+import os from "node:os";
+import { fileURLToPath } from "node:url";
+import { createHash, randomUUID } from "node:crypto";
+import { execFile } from "node:child_process";
+import { promisify } from "node:util";
+const run = promisify(execFile);
+const hostName="com.chrome_mcp_bridge.host";
+const quote=value=>"'"+value.replaceAll("'","'\\''")+"'";
+
+export function chromeHostDirectory(home,platform=process.platform) {
+  if(platform==="darwin") return path.join(home,"Library/Application Support/Google/Chrome/NativeMessagingHosts");
+  if(platform==="linux") return path.join(home,".config/google-chrome/NativeMessagingHosts");
+  throw new Error("当前分发安装支持 macOS、Linux 的 Google Chrome；Windows 尚未支持");
+}
+export async function installHost({releaseRoot,home=os.homedir()}={}) {
+  const chromeDir=chromeHostDirectory(home);
+  const metadata=JSON.parse(await fs.readFile(path.join(releaseRoot,"release.json"),"utf8"));
+  if(metadata.platform!==process.platform||metadata.arch!==process.arch) throw new Error("分发包平台或架构与本机不一致，请使用对应系统及架构的安装包");
+  const manifest=JSON.parse(await fs.readFile(path.join(releaseRoot,"extension/manifest.json"),"utf8"));
+  const id=[...createHash("sha256").update(Buffer.from(manifest.key,"base64")).digest().subarray(0,16)].map(byte=>String.fromCharCode(97+(byte>>4),97+(byte&15))).join("");
+  const dir=path.join(home,".site-bridge");
+  await fs.mkdir(dir,{recursive:true,mode:0o700});await fs.chmod(dir,0o700);
+  const staging=path.join(dir,".install-"+randomUUID());
+  await fs.mkdir(staging,{mode:0o700});
+  const nativeLauncher=path.join(dir,"native-host.sh"),mcpLauncher=path.join(dir,"mcp.sh");
+  const extension=path.join(dir,"extension");
+  const config={mcpServers:{"site-bridge":{command:mcpLauncher,args:[]}}};
+  const entries=["node","runtime","extension","native-host.sh","mcp.sh","mcp-config.json"];
+  const changed=[];
+  let preserveStaging=false;
+  const hostFile=path.join(chromeDir,hostName+".json");
+  const hostTemp=hostFile+".install-"+randomUUID();
+  try {
+    // Validate the complete payload before replacing any installed file.
+    for(const name of ["runtime","extension"]) await fs.cp(path.join(releaseRoot,name),path.join(staging,name),{recursive:true});
+    await fs.copyFile(path.join(releaseRoot,"node"),path.join(staging,"node"),fs.constants.COPYFILE_FICLONE);
+    await fs.chmod(path.join(staging,"node"),0o700);
+    const {stdout}=await run(path.join(staging,"node"),["--version"]);
+    const [major,minor]=stdout.trim().slice(1).split(".").map(Number);
+    if(!Number.isInteger(major)||!Number.isInteger(minor)||major<22||(major===22&&minor<12)) throw new Error("分发包 Node 版本需要 22.12 或更高");
+    for(const entry of ["mcp.mjs","native-host.mjs"]) await fs.access(path.join(staging,"runtime",entry));
+    const launcher=entry=>"#!/bin/sh\nexec "+quote(path.join(dir,"node"))+" "+quote(path.join(dir,"runtime",entry))+"\n";
+    await fs.writeFile(path.join(staging,"native-host.sh"),launcher("native-host.mjs"),{mode:0o700});
+    await fs.writeFile(path.join(staging,"mcp.sh"),launcher("mcp.mjs"),{mode:0o700});
+    await fs.writeFile(path.join(staging,"mcp-config.json"),JSON.stringify(config,null,2)+"\n",{mode:0o600});
+    await fs.mkdir(chromeDir,{recursive:true});
+    await fs.writeFile(hostTemp,JSON.stringify({name:hostName,description:"SiteBridge local host",path:nativeLauncher,type:"stdio",allowed_origins:["chrome-extension://"+id+"/"]},null,2)+"\n",{mode:0o600});
+    await fs.mkdir(path.join(staging,"previous"));
+    try {
+      for(const name of entries) {
+        const target=path.join(dir,name),previous=path.join(staging,"previous",name);
+        let existed=false;
+        try {await fs.rename(target,previous);existed=true;} catch(error) {if(error.code!=="ENOENT") throw error;}
+        const record={name,existed};changed.push(record);
+        await fs.rename(path.join(staging,name),target);
+      }
+      await fs.rename(hostTemp,hostFile);
+    } catch(error) {
+      try {
+        for(const {name,existed} of changed.reverse()) {
+          await fs.rm(path.join(dir,name),{recursive:true,force:true});
+          if(existed) await fs.rename(path.join(staging,"previous",name),path.join(dir,name));
+        }
+      } catch(rollbackError) {preserveStaging=true;throw new AggregateError([error,rollbackError],"安装失败，恢复文件保留于 "+staging);}
+      throw error;
+    }
+    // One-time removal of the former versioned layout after successful install.
+    await fs.rm(path.join(dir,"current"),{force:true});
+    await fs.rm(path.join(dir,"releases"),{recursive:true,force:true});
+    return {extension,mcpLauncher,nativeLauncher,id,installDir:dir,config};
+  } finally {
+    await fs.rm(hostTemp,{force:true});
+    if(!preserveStaging) await fs.rm(staging,{recursive:true,force:true});
+  }
+}
+
+async function main(){
+  const here=path.dirname(fileURLToPath(import.meta.url));
+  let releaseRoot;
+  for(const candidate of [here,path.resolve(here,"../dist")]) {
+    try {await fs.access(path.join(candidate,"release.json"));releaseRoot=candidate;break;}catch{}
+  }
+  if(!releaseRoot) throw new Error("未找到分发文件，请先执行 npm run build");
+  const result=await installHost({releaseRoot});
+  console.log("Native Host 已注册，扩展 ID："+result.id);
+  console.log("请在 chrome://extensions 加载固定目录："+result.extension);
+  console.log("MCP 启动命令："+result.mcpLauncher);
+  console.log("客户端配置：\n"+JSON.stringify(result.config,null,2));
+  console.log("安装文件已独立复制，可移动或删除原分发目录。更新时重新安装，重载扩展并重连 MCP。安装目录直接更新，不保留历史运行副本。");
+}
+if(process.argv[1]&&path.resolve(process.argv[1])===fileURLToPath(import.meta.url)) main().catch(error=>{console.error(error.message);process.exitCode=1;});

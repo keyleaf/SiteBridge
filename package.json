@@ -1,0 +1,38 @@
+{
+  "name": "site-bridge",
+  "version": "0.28.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22.12.0"
+  },
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "test": "node --test test/*.test.mjs",
+    "start": "node src/mcp.mjs",
+    "install:host": "node scripts/install-host.mjs",
+    "pretest": "node scripts/build.mjs",
+    "dev": "vite",
+    "test:ui": "playwright test"
+  },
+  "dependencies": {
+    "@element-plus/icons-vue": "^2.3.2",
+    "@modelcontextprotocol/sdk": "1.32.2",
+    "element-plus": "^2.14.9",
+    "json-schema-library": "11.6.16",
+    "linkedom": "0.18.12",
+    "vue": "^3.5.46",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.65.1",
+    "@vitejs/plugin-vue": "^6.0.11",
+    "esbuild": "0.28.2",
+    "prettier": "^3.10.1",
+    "vite": "^7.3.8"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/keyleaf/SiteBridge.git"
+  }
+}

@@ -1,0 +1,77 @@
+import { version } from "../shared/version.js";
+import { registerClientPresence } from "./client-presence.mjs";
+import {errorInfo} from "../shared/errors.js";
+import { Server } from "@modelcontextprotocol/sdk/server/index.js";
+import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
+import { ListToolsRequestSchema, CallToolRequestSchema } from "@modelcontextprotocol/sdk/types.js";
+import { z } from "zod";
+import { callBrowser } from "./bridge-client.mjs";
+import { explorationTools } from "../shared/exploration.js";
+import { managementTools } from "../shared/management-tools.js";
+
+const server = new Server({ name: "site-bridge", version }, {
+  capabilities: { tools: { listChanged: true } },
+});
+const fixedTools = managementTools;
+let signature;
+async function getTools() {
+  const { tools, managementTools } = await callBrowser("list_tools");
+  return [...managementTools, ...tools];
+}
+server.setRequestHandler(ListToolsRequestSchema, async () => {
+  try {
+    const tools = await getTools();
+    signature = JSON.stringify(tools);
+    console.error("[site-bridge] tools/list served", tools.length);
+    return { tools };
+  } catch {
+    const tools = [...managementTools, ...explorationTools];
+    signature = JSON.stringify(tools);
+    return { tools };
+  }
+});
+server.setRequestHandler(CallToolRequestSchema, async request => {
+  try {
+    const { name, arguments: args = {} } = request.params;
+    const fixed = fixedTools.find(tool => tool.name === name);
+    let result;
+    if (fixed) {
+      const params = z.fromJSONSchema(fixed.inputSchema).parse(args);
+      const actions = { search_bookmarks:"search_bookmarks", bridge_status: "status", list_authorized_sites: "list_sites", list_site_groups:"list_groups", get_site_guide: "get_site_guide", create_site: "create_site", delete_site: "delete_site", update_site:"update_site", open_site: "open_site" };
+      result = await callBrowser(actions[name], params);
+    } else {
+      // 业务工具由扩展中的当前站点包校验和执行，MCP 主体不保存业务接口。
+      result = await callBrowser("call_tool", { name, arguments: args });
+    }
+    if (["create_site","delete_site","save_site_tools","update_site_tool"].includes(name)) await refreshTools().catch(()=>{});
+    return { content: [{ type: "text", text: JSON.stringify(result, null, 2) }] };
+  } catch (error) {
+    const detail=errorInfo(error);
+    return {isError:true,content:[{type:"text",text:JSON.stringify({error:detail})}],structuredContent:{error:detail}};
+  }
+});
+let stopPresence, timer;
+const cleanup = () => { stopPresence?.(); clearInterval(timer); };
+server.oninitialized = () => {
+  stopPresence?.(); stopPresence = registerClientPresence(server.getClientVersion());
+};
+server.onclose = cleanup;
+process.stdin.once("end", cleanup);
+process.stdin.once("error", cleanup);
+await server.connect(new StdioServerTransport());
+// 调用保存后立即检查；管理页修改和外部授权变化由轮询兜底。
+let refreshing;
+async function refreshTools() {
+  if (refreshing) return refreshing;
+  refreshing = (async()=>{
+    const next = JSON.stringify(await getTools());
+    if (next !== signature) {
+      await server.notification({method:"notifications/tools/list_changed"});
+      signature = next;
+      console.error("[site-bridge] tools/list_changed sent");
+    }
+  })();
+  try { await refreshing; } finally { refreshing = undefined; }
+}
+timer = setInterval(()=>refreshTools().catch(()=>{}),5000);
+timer.unref();
