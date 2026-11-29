@@ -156,19 +156,23 @@ async function copyPrompt() {
       </div>
     </div>
     <el-alert
+      class="site-auth-alert"
       v-if="
         !c.data.value.allowedSitesByWorkspace?.[c.workspaceId.value]?.includes(
           site.id,
         )
       "
-      :title="t('此站点尚未完成访问授权')"
       type="info"
       :closable="false"
-      ><el-button
-        type="primary"
-        :loading="c.busy.has('authorize')"
-        @click="authorize"
-        >{{ t("授权并启用") }}</el-button
+      ><template #title
+        ><div class="site-auth-row">
+          <span>{{ t("此站点尚未完成访问授权") }}</span><el-button
+            type="primary"
+            :loading="c.busy.has('authorize')"
+            @click="authorize"
+            >{{ t("授权并启用") }}</el-button
+          >
+        </div></template
       ></el-alert
     ><el-tabs
       v-model="tab"
@@ -218,6 +222,7 @@ async function copyPrompt() {
       ><el-tab-pane
         :label="t('MCP 工具') + ' ' + config.tools.length"
         name="tools"
+        class="site-tools-tab"
         ><div class="toolbar">
           <el-input
             v-model="search"
@@ -237,6 +242,7 @@ async function copyPrompt() {
         </div>
         <div class="editor-layout">
           <el-table
+            height="100%"
             :data="tools"
             highlight-current-row
             :row-class-name="
@@ -260,6 +266,7 @@ async function copyPrompt() {
                     (value) => c.run('toggle-tool', () => toggle(row, value))
                   " /></template></el-table-column></el-table
           ><ToolEditor
+            class="tool-detail-panel"
             v-if="selection"
             :tool="selection"
             :site-id="site.id"
@@ -278,7 +285,10 @@ async function copyPrompt() {
             :description="t('选择一个工具，查看或编辑定义。')"
           />
         </div>
-        <el-collapse v-if="!locked" style="margin-top: 24px"
+        <el-collapse
+          class="capture-panel"
+          v-if="!locked"
+          style="margin-top: 24px"
           ><el-collapse-item :title="t('网站分析与接口观察')" name="capture"
             ><div class="actions">
               <el-button

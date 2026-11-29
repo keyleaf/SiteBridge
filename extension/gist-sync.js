@@ -15,7 +15,7 @@ export function createGistClient(token,fetcher=fetch) {
     const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),25000);
     try {
       const response=await fetcher(raw?path:API+path,{...options,cache:'no-store',redirect:'error',signal:controller.signal,headers:raw?{}:{Accept:'application/vnd.github+json','X-GitHub-Api-Version':'2022-11-28',...(token?{Authorization:'Bearer '+token}:{}),...(options.body?{'Content-Type':'application/json'}:{}),...options.headers}});
-      if(!response.ok)throw new Error('GitHub 请求失败（HTTP '+response.status+'）'+(response.status===401?'：请检查 GitHub Token':response.status===403?'：请检查权限或 API 调用额度':response.status===404?'：Gist 不存在或无权访问':''));
+      if(!response.ok)throw Object.assign(new Error('GitHub 请求失败（HTTP '+response.status+'）'+(response.status===401?'：请检查 GitHub Token':response.status===403?'：请检查权限或 API 调用额度':response.status===404?'：Gist 不存在或无权访问':'')),{status:response.status});
       if(response.status===204)return undefined;
       const chunks=[];let size=0;const reader=response.body?.getReader();if(!reader)throw new Error('GitHub 返回空响应');
       while(true){const {done,value}=await reader.read();if(done)break;size+=value.byteLength;if(size>(raw?MAX_FILE:MAX)){await reader.cancel();throw new Error('云端内容超过大小限制');}chunks.push(value);}
@@ -24,7 +24,7 @@ export function createGistClient(token,fetcher=fetch) {
     }catch(error){if(controller.signal.aborted)throw new Error('GitHub 请求超时，请稍后重试');throw error;}finally{clearTimeout(timer);}
   }
   async function read(id,filename,version){
-    const gist=await request('/gists/'+gistId(id)+(version?'/'+version:'')),file=gist.files?.[filename];if(!file)throw new Error('Gist 中没有 SiteBridge 对应文件');
+    const gist=await request('/gists/'+gistId(id)+(version?'/'+version:'')),file=gist.files?.[filename];if(!file)throw Object.assign(new Error('Gist 中没有 SiteBridge 对应文件'),{code:'GIST_FILE_MISSING'});
     let content=file.content;
     if(file.truncated){const url=new URL(file.raw_url);if(url.protocol!=='https:'||url.hostname!=='gist.githubusercontent.com')throw new Error('Gist 原始文件地址无效');content=await request(url.href,{},true);}
     if(typeof content!=='string'||new TextEncoder().encode(content).length>MAX_FILE)throw new Error('云端文件为空或超过 8MiB');
@@ -100,6 +100,8 @@ export function createCloudSync(api,store,{fetcher=fetch,stop=async()=>{}}={}) {
   async function handle(operation,p={}){
     let state=await readState();
     if(operation==='status')return status();
+    if(operation==='forgetShare'){state.shares=state.shares.filter(x=>x.id!==p.id);await saveState(state);return status();}
+
     if(operation.startsWith('subscription'))return subscriptions.handle(operation,p);
     if(operation==='saveSyncStrategy'){
       if(!['merge','local','remote'].includes(p.strategy))throw new Error('无效的同步策略');
@@ -193,8 +195,15 @@ export function createCloudSync(api,store,{fetcher=fetch,stop=async()=>{}}={}) {
       const record={...result,name,updatedAt:new Date().toISOString(),data};state.shares=[...(state.shares||[]).filter(x=>x.id!==record.id),record];await saveState(state);return status();
     }
     if(operation==='shareData'){const share=state.shares.find(x=>x.id===p.id);if(!share)throw new Error('分享不存在');return share.data;}
-    if(operation==='deleteShare'){const share=state.shares.find(x=>x.id===p.id);if(!share)throw new Error('分享不存在');await client(state).remove(share.id,SHARE_FILE,share.version);state.shares=state.shares.filter(x=>x.id!==p.id);await saveState(state);return status();}
-    if(operation==='forgetShare'){state.shares=state.shares.filter(x=>x.id!==p.id);await saveState(state);return status();}
+    if(operation==='deleteShare'){
+      const share=state.shares.find(x=>x.id===p.id);if(!share)throw new Error('分享不存在');
+      try {await client(state).remove(share.id,SHARE_FILE,share.version);}
+      catch(error){
+        if(error.status===404||error.code==='GIST_FILE_MISSING')return {localRemovalRequired:true,reason:error.status===404?'not_found':'file_missing'};
+        throw error;
+      }
+      state.shares=state.shares.filter(x=>x.id!==p.id);await saveState(state);return status();
+    }
     if(operation==='readShare'){const remote=await client(state).read(gistId(p.gist),SHARE_FILE);return serializeTransfer(parseTransferFile(remote.content,['share']));}
     throw new Error('未知云同步操作');
   }

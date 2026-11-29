@@ -12,6 +12,14 @@ const chain = computed(() =>
   props.groupId ? groupChain(c.groups.value, props.groupId) : [],
 );
 const { t } = c;
+const subscriptionHref = computed(() =>
+  c.subscription.value
+    ? "#sharing/" +
+      encodeURIComponent(c.subscription.value.id) +
+      "/subscriptions?workspaceId=" +
+      encodeURIComponent(c.workspaceId.value)
+    : "#sharing",
+);
 </script>
 <template>
   <el-breadcrumb separator="/"
@@ -24,8 +32,19 @@ const { t } = c;
           @click.prevent="c.run('navigation', () => c.go('sites'))"
           >{{ c.currentSpace.value?.name || t("工作空间") }}</a
         ><span v-else>{{ c.currentSpace.value?.name || t("工作空间") }}</span
-        ><el-tag v-if="c.subscription.value" size="small"
-          >{{ t("订阅") }} · {{ c.subscription.value.name }}</el-tag
+        ><a
+          v-if="c.subscription.value"
+          class="subscription-link"
+          :href="subscriptionHref"
+          :aria-label="t('查看订阅') + ': ' + c.subscription.value.name"
+          @click.prevent="
+            c.run('navigation', () =>
+              c.go('sharing', c.subscription.value.id, 'subscriptions'),
+            )
+          "
+          ><el-tag size="small"
+            >{{ t("订阅") }} · {{ c.subscription.value.name }}</el-tag
+          ></a
         ></span
       ></el-breadcrumb-item
     ><el-breadcrumb-item v-for="group in chain" :key="group.id"

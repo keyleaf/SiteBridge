@@ -1,4 +1,5 @@
 <script setup>
+import TextTooltip from "./TextTooltip.vue";
 import { computed, inject, ref, nextTick } from "vue";
 import { ElMessage } from "element-plus";
 import { Grid, Folder, Link, Tools } from "@element-plus/icons-vue";
@@ -29,6 +30,8 @@ const c = inject(Context),
   selectedTools = ref(new Set()),
   selectedNodes = ref(new Set()),
   initialKeys = ref([]),
+  allContent = ref(false),
+  someContent = ref(false),
   targetWorkspaceId = ref();
 const nodeKey = (kind, item) =>
     kind === "space"
@@ -123,6 +126,32 @@ function updateTree() {
     }
   }
   nodes.value.forEach(walk);
+  const roots = nodes.value
+    .map((node) => tree.value?.getNode(node.key))
+    .filter(Boolean);
+  allContent.value =
+    roots.length > 0 &&
+    roots.every((node) => node.checked && !node.indeterminate);
+  someContent.value =
+    !allContent.value &&
+    roots.some((node) => node.checked || node.indeterminate);
+}
+function toggleContent(value) {
+  enabledSites.value.clear();
+  selectedTools.value.clear();
+  selectedNodes.value.clear();
+  if (value) {
+    for (const node of nodes.value.flatMap(descendants)) {
+      selectedNodes.value.add(node.key);
+      if (node.kind === "site") {
+        enabledSites.value.add(itemKey(node.item));
+        for (const tool of node.item.tools)
+          selectedTools.value.add(toolKey(node.item, tool.name));
+      }
+    }
+  }
+  tree.value?.setCheckedKeys(value ? [...selectedNodes.value] : []);
+  updateTree();
 }
 function check(node) {
   const checked = tree.value.getNode(node.key).checked;
@@ -379,81 +408,98 @@ defineExpose({
   /><el-dialog
     v-model="open"
     :title="title"
-    width="min(1180px,94vw)"
+    class="transfer-dialog"
+    width="min(1060px,94vw)"
     destroy-on-close
     ><div class="transfer-grid">
-      <div class="transfer-pane">
-        <el-tree
-          ref="tree"
-          :data="nodes"
-          node-key="key"
-          show-checkbox
-          default-expand-all
-          :default-checked-keys="initialKeys"
-          :expand-on-click-node="false"
-          :check-on-click-node="false"
-          :check-on-click-leaf="false"
-          @check="check"
-          @node-click="
-            (node) => {
-              active = node;
-              filter = '';
-            }
-          "
-          ><template #default="{ data: node }"
-            ><span class="transfer-tree-label"
-              ><el-icon
-                ><component
-                  :is="
-                    node.kind === 'space'
-                      ? Grid
-                      : node.kind === 'group'
-                        ? Folder
-                        : Link
-                  " /></el-icon
-              ><span>{{ node.label }}</span
-              ><span class="transfer-count"
+      <div class="transfer-pane transfer-tree-pane">
+        <div class="transfer-tree-toolbar">
+          <el-checkbox
+            :model-value="allContent"
+            :indeterminate="someContent"
+            :disabled="!nodes.length"
+            :aria-label="t('全选内容')"
+            @change="toggleContent"
+            >{{ t("全选") }}</el-checkbox
+          >
+        </div>
+        <div class="transfer-tree-scroll">
+          <el-tree
+            ref="tree"
+            :data="nodes"
+            node-key="key"
+            show-checkbox
+            default-expand-all
+            :default-checked-keys="initialKeys"
+            :expand-on-click-node="false"
+            :check-on-click-node="false"
+            :check-on-click-leaf="false"
+            @check="check"
+            @node-click="
+              (node) => {
+                active = node;
+                filter = '';
+              }
+            "
+            ><template #default="{ data: node }"
+              ><span class="transfer-tree-label"
                 ><el-icon
-                  ><component :is="node.kind === 'site' ? Tools : Link"
-                /></el-icon>
-                {{ count(node) }}</span
-              ></span
-            ></template
-          ></el-tree
-        >
+                  ><component
+                    :is="
+                      node.kind === 'space'
+                        ? Grid
+                        : node.kind === 'group'
+                          ? Folder
+                          : Link
+                    " /></el-icon
+                ><TextTooltip :content="node.label"
+                  ><span class="transfer-tree-name">{{
+                    node.label
+                  }}</span></TextTooltip
+                ><span class="transfer-count"
+                  ><el-icon
+                    ><component :is="node.kind === 'site' ? Tools : Link"
+                  /></el-icon>
+                  {{ count(node) }}</span
+                ></span
+              ></template
+            ></el-tree
+          >
+        </div>
       </div>
-      <div class="transfer-pane">
+      <div class="transfer-pane transfer-tools-pane">
         <template v-if="activeSite"
           ><el-input
             v-model="filter"
             clearable
             :placeholder="t('搜索工具名称或说明')"
-            style="margin-bottom: 16px" /><el-table
-            :data="visibleTools"
-            row-key="name"
-            ><el-table-column width="48"
-              ><template #header
-                ><el-checkbox
-                  :model-value="allTools"
-                  :indeterminate="someTools"
-                  :aria-label="t('全选工具')"
-                  @change="toggleAll" /></template
-              ><template #default="{ row }"
-                ><el-checkbox
-                  :model-value="
-                    selectedTools.has(toolKey(activeSite, row.name))
-                  "
-                  :aria-label="row.name"
-                  @change="
-                    (value) => selectTool(row, value)
-                  " /></template></el-table-column
-            ><el-table-column
-              prop="name"
-              :label="t('名称')"
-              min-width="170" /><el-table-column
-              prop="description"
-              :label="t('说明')"
-              min-width="200" /></el-table></template
+            class="transfer-search" />
+          <div class="transfer-tools-list">
+            <el-table height="100%" :data="visibleTools" row-key="name"
+              ><el-table-column width="48"
+                ><template #header
+                  ><el-checkbox
+                    :model-value="allTools"
+                    :indeterminate="someTools"
+                    :aria-label="t('全选工具')"
+                    @change="toggleAll" /></template
+                ><template #default="{ row }"
+                  ><el-checkbox
+                    :model-value="
+                      selectedTools.has(toolKey(activeSite, row.name))
+                    "
+                    :aria-label="row.name"
+                    @change="
+                      (value) => selectTool(row, value)
+                    " /></template></el-table-column
+              ><el-table-column
+                prop="name"
+                :label="t('名称')"
+                min-width="170" /><el-table-column
+                prop="description"
+                :label="t('说明')"
+                min-width="200"
+            /></el-table></div></template
         ><el-empty v-else :description="t('请选择左侧站点查看工具')" />
       </div>
     </div>

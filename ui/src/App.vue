@@ -6,6 +6,11 @@ import {
   provide,
   defineAsyncComponent,
 } from "vue";
+import AppLayout from "./components/AppLayout.vue";
+import { version } from "../../shared/version.js";
+import { isBridgeConnected } from "../../extension/i18n.js";
+import AppearanceControls from "./components/AppearanceControls.vue";
+import TextTooltip from "./components/TextTooltip.vue";
 import zhCn from "element-plus/es/locale/lang/zh-cn";
 import en from "element-plus/es/locale/lang/en";
 import {
@@ -18,8 +23,6 @@ import {
   Setting,
   Menu,
   Monitor,
-  Sunny,
-  Moon,
 } from "@element-plus/icons-vue";
 import { builtinCatalog } from "../../shared/builtin-system.js";
 import { Context, createContext } from "./core/context.js";
@@ -47,7 +50,9 @@ const menu = computed(() => [
 const title = computed(() =>
   route.value.view === "site"
     ? c.sites.value.find((s) => s.id === route.value.id)?.name
-    : menu.value.find((m) => m[0] === route.value.view)?.[1] || "SiteBridge",
+    : route.value.view === "group"
+      ? "站点管理"
+      : menu.value.find((m) => m[0] === route.value.view)?.[1] || "SiteBridge",
 );
 const currentComponent = computed(
   () =>
@@ -67,6 +72,13 @@ const currentComponent = computed(
 const toolCount = computed(() =>
   Object.values(c.configs.value).reduce((n, v) => n + v.tools.length, 0),
 );
+function switchWorkspace(wid) {
+  if (wid === workspaceId.value) return;
+  const view = ["site", "group"].includes(route.value.view)
+    ? "sites"
+    : route.value.view;
+  return go(view, "", "tools", wid);
+}
 function selectMenu(view) {
   void run("navigation", () => go(view));
 }
@@ -75,8 +87,8 @@ onUnmounted(c.cleanup);
 </script>
 <template>
   <el-config-provider :locale="preferences.language === 'en' ? en : zhCn"
-    ><div class="app-layout" v-loading="c.busy.has('init')">
-      <aside class="sidebar">
+    ><AppLayout v-loading="c.busy.has('init')">
+      <template #navigation>
         <a class="brand" href="#overview"
           ><el-icon><Link /></el-icon><span>SiteBridge</span></a
         >
@@ -105,20 +117,30 @@ onUnmounted(c.cleanup);
           <el-dropdown
             trigger="click"
             placement="top-start"
-            @command="
-              (wid) => run('navigation', () => go('sites', '', 'tools', wid))
-            "
+            @command="(wid) => run('navigation', () => switchWorkspace(wid))"
             ><button class="space-trigger" :disabled="!data.workspaces.length">
               <el-icon><Grid /></el-icon
-              ><span class="ellipsis">{{
-                currentSpace?.name || t("暂无工作空间")
-              }}</span
+              ><TextTooltip :content="currentSpace?.name || t('暂无工作空间')"
+                ><span class="ellipsis">{{
+                  currentSpace?.name || t("暂无工作空间")
+                }}</span></TextTooltip
+              ><TextTooltip
+                v-if="
+                  currentSpace && currentSpace.id === data.defaultWorkspaceId
+                "
+                :content="t('AI 默认空间')"
+                ><el-tag
+                  size="small"
+                  type="success"
+                  :aria-label="t('AI 默认空间')"
+                  >AI</el-tag
+                ></TextTooltip
               ><el-tag
                 v-if="c.subscription.value"
                 size="small"
                 :title="c.subscription.value.name"
                 >{{ t("订阅") }}</el-tag
-              ><span>⌃</span></button
+              ><span class="space-trigger-arrow">⌃</span></button
             ><template #dropdown
               ><el-dropdown-menu
                 ><el-dropdown-item
@@ -126,6 +148,15 @@ onUnmounted(c.cleanup);
                   :key="space.id"
                   :command="space.id"
                   ><span>{{ space.name }}</span
+                  ><TextTooltip
+                    v-if="space.id === data.defaultWorkspaceId"
+                    :content="t('AI 默认空间')"
+                    ><el-tag
+                      size="small"
+                      type="success"
+                      :aria-label="t('AI 默认空间')"
+                      >AI</el-tag
+                    ></TextTooltip
                   ><el-tag
                     v-if="
                       Object.values(data.subscriptions || {}).some((s) =>
@@ -144,37 +175,32 @@ onUnmounted(c.cleanup);
             ></el-dropdown
           >
         </div>
-      </aside>
-      <main>
-        <header class="page-header">
-          <div>
-            <span class="eyebrow">SITEBRIDGE</span>
-            <h1>{{ t(title) }}</h1>
-          </div>
-          <div class="header-controls">
-            <el-select
-              v-model="preferences.theme"
-              :aria-label="t('主题')"
-              @change="run('preferences', c.savePreferences)"
-              ><el-option value="system" :label="t('跟随系统')" /><el-option
-                value="light"
-                :label="t('浅色')" /><el-option
-                value="dark"
-                :label="t('深色')" /></el-select
-            ><el-select
-              v-model="preferences.language"
-              :aria-label="t('语言')"
-              @change="run('preferences', c.savePreferences)"
-              ><el-option value="zh-CN" label="简体中文" /><el-option
-                value="en"
-                label="English"
-            /></el-select>
-          </div>
-        </header>
-        <component
-          :is="currentComponent"
-          :key="route.view === 'site' ? route.id : route.view"
-        />
-      </main></div
-  ></el-config-provider>
+      </template>
+      <template #header>
+        <div>
+          <span class="eyebrow">SITEBRIDGE</span>
+          <h1>{{ t(title) }}</h1>
+        </div>
+        <AppearanceControls />
+      </template>
+      <section
+        class="page-content"
+        :class="'page-' + route.view"
+        :key="route.view === 'site' ? route.id : route.view"
+      >
+        <component :is="currentComponent" />
+      </section>
+      <template #footer>
+        <span>SiteBridge · v{{ version }}</span>
+        <span
+          class="connection-state"
+          :class="{ connected: isBridgeConnected(c.status.value.bridgeStatus) }"
+        >
+          <span class="connection-dot" aria-hidden="true" />{{
+            t(c.status.value.bridgeStatus || "未连接")
+          }}
+        </span>
+      </template>
+    </AppLayout></el-config-provider
+  >
 </template>

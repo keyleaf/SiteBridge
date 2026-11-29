@@ -1,8 +1,9 @@
 import { test, expect } from "@playwright/test";
 import { createSiteStore } from "../extension/site-store.js";
 import { createToolHandler } from "../extension/handlers.js";
+import { serializeTransferFile } from "../shared/transfer.js";
 import { createCloudSync } from "../extension/gist-sync.js";
-async function setup(page) {
+async function setup(page, cloudOptions = {}) {
   const data = {
       uiPreferences: { theme: "dark", language: "zh-CN" },
       workspaces: [
@@ -87,11 +88,19 @@ async function setup(page) {
       undefined,
       store,
     ),
-    cloud = createCloudSync(api, store);
+    cloud = createCloudSync(api, store, cloudOptions);
   await page.exposeFunction("__bridge", async (msg) => {
     try {
-      if (msg.action === "manage")
+      if (msg.action === "manage") {
+        if (
+          msg.params.operation === "workspace" &&
+          cloudOptions.workspaceDelayMs
+        )
+          await new Promise((resolve) =>
+            setTimeout(resolve, cloudOptions.workspaceDelayMs),
+          );
         return { ok: true, result: await handle("manage", msg.params) };
+      }
       if (msg.action === "cloud_sync")
         return {
           ok: true,
@@ -109,6 +118,7 @@ async function setup(page) {
     api.permissions[method](value),
   );
   await page.addInitScript(() => {
+    const storageListeners = new Set();
     window.chrome = {
       runtime: {
         sendMessage: (msg) => window.__bridge(msg),
@@ -120,7 +130,17 @@ async function setup(page) {
           set: (value) => window.__storage("local", "set", value),
         },
         session: { get: (keys) => window.__storage("session", "get", keys) },
-        onChanged: { addListener() {}, removeListener() {} },
+        onChanged: {
+          addListener(fn) {
+            storageListeners.add(fn);
+          },
+          removeListener(fn) {
+            storageListeners.delete(fn);
+          },
+          __dispatch(changes, area) {
+            for (const fn of storageListeners) fn(changes, area);
+          },
+        },
       },
       permissions: {
         contains: (value) => window.__permission("contains", value),
@@ -170,6 +190,18 @@ test("Element Plus dialogs cancel cleanly, workspace creation is isolated and th
   const h = await setup(page);
   await page.getByRole("menuitem", { name: "工作空间", exact: true }).click();
   await page.getByRole("button", { name: "新建工作空间" }).click();
+  const footerButtons = page
+    .getByRole("dialog")
+    .locator(".el-dialog__footer .el-button");
+  const cancelRect = await footerButtons.nth(0).boundingBox();
+  const saveRect = await footerButtons.nth(1).boundingBox();
+  expect(saveRect.x - cancelRect.x - cancelRect.width).toBeGreaterThanOrEqual(
+    9,
+  );
+  await page.screenshot({
+    path: "/tmp/sitebridge-dialog-button-spacing.png",
+    animations: "disabled",
+  });
   await page
     .getByRole("dialog")
     .getByRole("button", { name: "取消", exact: true })
@@ -186,16 +218,19 @@ test("Element Plus dialogs cancel cleanly, workspace creation is isolated and th
   ).toBeVisible();
   expect(h.data.workspaces.some((s) => s.name === "新空间")).toBe(true);
   await page
-    .getByRole("combobox", { name: "主题" })
-    .locator('xpath=ancestor::div[contains(@class,"el-select__wrapper")]')
+    .getByRole("switch", { name: "主题", exact: true })
+    .locator("..")
     .click();
-  await page.getByRole("option", { name: "浅色", exact: true }).click();
   await expect(page.locator("html")).not.toHaveClass(/dark/);
-  await page
-    .getByRole("combobox", { name: "语言" })
-    .locator('xpath=ancestor::div[contains(@class,"el-select__wrapper")]')
-    .click();
-  await page.getByRole("option", { name: "English", exact: true }).click();
+  await page.getByRole("button", { name: "语言", exact: true }).click();
+  await expect(
+    page.getByRole("menuitem", { name: "English", exact: true }),
+  ).toBeVisible();
+  await page.screenshot({
+    path: "/tmp/sitebridge-appearance-controls.png",
+    animations: "disabled",
+  });
+  await page.getByRole("menuitem", { name: "English", exact: true }).click();
   await expect(
     page.getByRole("heading", { name: "Workspace", exact: true }),
   ).toBeVisible();
@@ -261,5 +296,912 @@ test("tool edits preserve JSON Schema and request hooks independently", async ({
     type: "object",
     properties: {},
   });
+  expect(h.errors).toEqual([]);
+});
+
+test("shared page heading stays anchored when switching sidebar menus", async ({
+  page,
+}) => {
+  await setup(page);
+  const top = (await page.locator("main h1").boundingBox()).y;
+  const footerTop = (await page.locator(".app-footer").boundingBox()).y;
+  for (const name of [
+    "概览",
+    "工作空间",
+    "站点管理",
+    "站点工具",
+    "内置工具",
+    "云同步",
+    "分享",
+    "设置",
+  ]) {
+    await page
+      .getByRole("menuitem", { name: new RegExp("^" + name + "(?: \\d+)?$") })
+      .click();
+    await expect(page.locator("main h1")).toHaveText(name);
+    await expect
+      .poll(async () => (await page.locator("main h1").boundingBox()).y)
+      .toBe(top);
+    expect((await page.locator(".app-footer").boundingBox()).y).toBe(footerTop);
+    await expect(page.locator(".app-footer")).toContainText(
+      "SiteBridge · v0.28.0",
+    );
+  }
+});
+
+test("drag targets show quarter-half-quarter zones and support ordering and moving into a group", async ({
+  page,
+}) => {
+  const h = await setup(page);
+  await h.store.upsert({
+    id: "outside",
+    name: "Outside",
+    allowWrite: false,
+    baseUrl: "https://outside.test/",
+    workspaceId: "default",
+    enabled: false,
+  });
+  await page.reload();
+  const source = page.locator(".directory-card").filter({
+    has: page.getByRole("heading", { name: "Outside", exact: true }),
+  });
+  const target = page
+    .locator(".directory-card")
+    .filter({ has: page.getByRole("heading", { name: "LCRJ", exact: true }) });
+  await expect(source).toBeVisible();
+  const transfer = await page.evaluateHandle(() => new DataTransfer());
+  await source.dispatchEvent("dragstart", { dataTransfer: transfer });
+  let rect = await target.boundingBox();
+  for (const [ratio, side] of [
+    [0.1, "排在前面"],
+    [0.5, "放入分组"],
+    [0.9, "排在后面"],
+  ]) {
+    await target.dispatchEvent("dragover", {
+      dataTransfer: transfer,
+      clientX: rect.x + rect.width * ratio,
+      clientY: rect.y + rect.height / 2,
+    });
+    await expect(target.locator(".drop-zone")).toHaveCount(3);
+    expect(
+      (await target.locator(".drop-zone").first().boundingBox()).height,
+    ).toBeGreaterThan(rect.height - 16);
+    await expect(
+      target.locator(".drop-zone.is-active .drop-zone-emoji"),
+    ).toHaveText(
+      side === "排在前面" ? "👈" : side === "排在后面" ? "👉" : "👇",
+    );
+    await expect(target.locator(".drop-zone:not(.is-active)")).toHaveText([
+      "",
+      "",
+    ]);
+    await expect(target.locator(".drop-label")).toHaveText(side);
+    const activeRect = await target
+      .locator(".drop-zone.is-active")
+      .boundingBox();
+    const labelRect = await target.locator(".drop-label").boundingBox();
+    expect(
+      Math.abs(
+        labelRect.x + labelRect.width / 2 - activeRect.x - activeRect.width / 2,
+      ),
+    ).toBeLessThan(1);
+    expect(labelRect.y + labelRect.height).toBeLessThan(activeRect.y);
+    const gridRect = await page.locator(".page-content > .cards").boundingBox();
+    expect(labelRect.y).toBeGreaterThanOrEqual(gridRect.y + 4);
+  }
+  await page.screenshot({
+    path: "/tmp/sitebridge-drag-zones.png",
+    animations: "disabled",
+  });
+  await target.dispatchEvent("dragover", {
+    dataTransfer: transfer,
+    clientX: rect.x + rect.width * 0.1,
+    clientY: rect.y + rect.height / 2,
+  });
+  await target.dispatchEvent("drop", { dataTransfer: transfer });
+  await expect
+    .poll(() => h.data.siteItems.filter((i) => !i.parentId).map((i) => i.id)[0])
+    .toBe("outside");
+  await expect(target.locator(".drop-zones")).toHaveCount(0);
+  await page.setViewportSize({ width: 750, height: 1000 });
+  await source.dispatchEvent("dragstart", { dataTransfer: transfer });
+  rect = await target.boundingBox();
+  for (const [ratio, side] of [
+    [0.1, "排在前面"],
+    [0.5, "放入分组"],
+    [0.9, "排在后面"],
+  ]) {
+    await target.dispatchEvent("dragover", {
+      dataTransfer: transfer,
+      clientX: rect.x + rect.width / 2,
+      clientY: rect.y + rect.height * ratio,
+    });
+    await expect(target.locator(".drop-zones-vertical")).toHaveCount(1);
+    await expect(
+      target.locator(".drop-zone.is-active .drop-zone-emoji"),
+    ).toHaveText(
+      side === "排在前面" ? "👈" : side === "排在后面" ? "👉" : "👇",
+    );
+    await expect(target.locator(".drop-zone:not(.is-active)")).toHaveText([
+      "",
+      "",
+    ]);
+    await expect(target.locator(".drop-label")).toHaveText(side);
+    const activeRect = await target
+      .locator(".drop-zone.is-active")
+      .boundingBox();
+    const labelRect = await target.locator(".drop-label").boundingBox();
+    expect(
+      Math.abs(
+        labelRect.x + labelRect.width / 2 - activeRect.x - activeRect.width / 2,
+      ),
+    ).toBeLessThan(1);
+    expect(labelRect.y + labelRect.height).toBeLessThan(activeRect.y);
+    const gridRect = await page.locator(".page-content > .cards").boundingBox();
+    expect(labelRect.y).toBeGreaterThanOrEqual(gridRect.y + 4);
+  }
+  await target.dispatchEvent("dragover", {
+    dataTransfer: transfer,
+    clientX: rect.x + rect.width / 2,
+    clientY: rect.y + rect.height * 0.5,
+  });
+  await target.dispatchEvent("drop", { dataTransfer: transfer });
+  await expect(source).toHaveCount(0);
+  expect(h.data.siteItems.find((i) => i.id === "outside").parentId).toBe(
+    h.data.siteItems.find((i) => i.name === "LCRJ").id,
+  );
+  expect(h.errors).toEqual([]);
+});
+
+test("folders open from card whitespace and keyboard, including nested folders", async ({
+  page,
+}) => {
+  const h = await setup(page);
+  const parent = h.data.siteItems.find((i) => i.name === "LCRJ");
+  await h.store.saveGroup({
+    name: "Nested",
+    parentId: parent.id,
+    workspaceId: "default",
+  });
+  await page.reload();
+  const folder = page
+    .locator(".directory-card")
+    .filter({ has: page.getByRole("heading", { name: "LCRJ", exact: true }) });
+  await folder.click({ position: { x: 15, y: 70 } });
+  await expect(
+    page.getByRole("heading", { name: "Nested", exact: true }),
+  ).toBeVisible();
+  await expect(page.locator("main h1")).toHaveText("站点管理");
+  await page.getByRole("link", { name: "Nested", exact: true }).focus();
+  await page.keyboard.press("Enter");
+  await expect(page.locator(".el-breadcrumb")).toContainText("Nested");
+  await expect(page.locator(".directory-card")).toHaveCount(0);
+  await page
+    .locator(".el-breadcrumb a")
+    .filter({ hasText: /^LCRJ$/ })
+    .click();
+  await expect(
+    page.getByRole("heading", { name: "本地 Nacos", exact: true }),
+  ).toBeVisible();
+  expect(h.errors).toEqual([]);
+});
+
+test("long export tree names ellipsize without pushing counts outside the pane", async ({
+  page,
+}) => {
+  const h = await setup(page);
+  const name = "141 开发环境 Nacos ".repeat(5).trim();
+  await h.store.renameSite({ siteId: "s", name });
+  await page.reload();
+  await page.getByRole("button", { name: "导出", exact: true }).click();
+  const title = page.locator(".transfer-tree-name").filter({ hasText: name });
+  await title.hover();
+  await expect(page.getByRole("tooltip")).toHaveText(name);
+  const metrics = await title.evaluate((el) => {
+    const pane = el.closest(".transfer-pane"),
+      count = el.parentElement.querySelector(".transfer-count");
+    return {
+      overflow: el.scrollWidth > el.clientWidth,
+      ellipsis: getComputedStyle(el).textOverflow,
+      countRight: count.getBoundingClientRect().right,
+      paneRight: pane.getBoundingClientRect().right,
+    };
+  });
+  expect(metrics.overflow).toBe(true);
+  expect(metrics.ellipsis).toBe("ellipsis");
+  expect(metrics.countRight).toBeLessThan(metrics.paneRight);
+  await expect(title.locator("..").locator(".transfer-count")).toContainText(
+    "1/1",
+  );
+  await page.screenshot({
+    path: "/tmp/sitebridge-long-title.png",
+    animations: "disabled",
+  });
+  expect(h.errors).toEqual([]);
+});
+
+test("export tool search stays fixed while the table scrolls", async ({
+  page,
+}) => {
+  const h = await setup(page);
+  for (let i = 0; i < 30; i++) {
+    const config = (await h.store.loadAll()).configsByWorkspace.default.s;
+    await h.store.saveTool("s", config.revision, undefined, {
+      ...config.tools[0],
+      name: "tool_" + i,
+    });
+  }
+  await page.reload();
+  await page.getByRole("button", { name: "导出", exact: true }).click();
+  await page
+    .getByRole("dialog")
+    .getByText("本地 Nacos", { exact: true })
+    .click();
+  const search = page.getByPlaceholder("搜索工具名称或说明");
+  const before = await search.boundingBox();
+  const scroller = page.locator(".transfer-tools-list .el-scrollbar__wrap");
+  await scroller.evaluate((el) => {
+    el.scrollTop = 400;
+  });
+  await expect
+    .poll(() => scroller.evaluate((el) => el.scrollTop))
+    .toBeGreaterThan(0);
+  const after = await search.boundingBox();
+  expect(after.y).toBe(before.y);
+  await search.fill("tool_29");
+  await expect(page.locator(".transfer-tools-list .el-table__row")).toHaveCount(
+    1,
+  );
+  expect(h.errors).toEqual([]);
+});
+
+test("builtin tool details remain visible when scrolling to lower tools", async ({
+  page,
+}) => {
+  const h = await setup(page);
+  await page.getByRole("menuitem", { name: /^内置工具/ }).click();
+  await page.getByText("bridge_status", { exact: true }).click();
+  const panel = page.locator(".builtin-tool-detail");
+  const headerTop = (await page.locator(".page-header").boundingBox()).y;
+  const searchTop = (
+    await page.getByPlaceholder("搜索工具名称或说明").boundingBox()
+  ).y;
+  await expect(
+    panel.getByRole("heading", { name: "bridge_status", exact: true }),
+  ).toBeVisible();
+  await page.locator(".el-table__row").last().scrollIntoViewIfNeeded();
+  await expect
+    .poll(() =>
+      page
+        .locator(".tools-layout .el-scrollbar__wrap")
+        .evaluate((el) => el.scrollTop),
+    )
+    .toBeGreaterThan(0);
+  expect(await page.evaluate(() => window.scrollY)).toBe(0);
+  expect((await page.locator(".page-header").boundingBox()).y).toBe(headerTop);
+  expect(
+    (await page.getByPlaceholder("搜索工具名称或说明").boundingBox()).y,
+  ).toBe(searchTop);
+  const rect = await panel.boundingBox();
+  expect(rect.y).toBeGreaterThanOrEqual(0);
+  expect(rect.y + rect.height).toBeLessThanOrEqual(1000);
+  await expect(
+    panel.getByRole("heading", { name: "bridge_status", exact: true }),
+  ).toBeVisible();
+  expect(h.errors).toEqual([]);
+});
+
+test("site tool lists scroll independently of header, search and detail editor", async ({
+  page,
+}) => {
+  const h = await setup(page);
+  for (let i = 0; i < 25; i++) {
+    const config = (await h.store.loadAll()).configsByWorkspace.default.s;
+    await h.store.saveTool("s", config.revision, undefined, {
+      ...config.tools[0],
+      name: "tool_" + i,
+    });
+  }
+  await page.reload();
+  await page.getByRole("menuitem", { name: /^站点工具/ }).click();
+  const heading = await page.locator(".page-header").boundingBox();
+  const search = page.getByPlaceholder("搜索工具名称或说明");
+  const searchTop = (await search.boundingBox()).y;
+  await page.locator(".el-table__row").last().scrollIntoViewIfNeeded();
+  expect(await page.evaluate(() => window.scrollY)).toBe(0);
+  expect((await page.locator(".page-header").boundingBox()).y).toBe(heading.y);
+  expect((await search.boundingBox()).y).toBe(searchTop);
+  await page.getByRole("menuitem", { name: "站点管理", exact: true }).click();
+  await page.getByRole("heading", { name: "LCRJ", exact: true }).click();
+  await page.getByRole("heading", { name: "本地 Nacos", exact: true }).click();
+  await page.getByText("list_configs", { exact: true }).click();
+  const siteSearch = page.getByPlaceholder("搜索工具名称或说明");
+  const siteSearchTop = (await siteSearch.boundingBox()).y;
+  const tabTop = (
+    await page
+      .getByRole("tab", { name: "MCP 工具 26", exact: true })
+      .boundingBox()
+  ).y;
+  await page
+    .locator(".editor-layout .el-table__row")
+    .last()
+    .scrollIntoViewIfNeeded();
+  expect(await page.evaluate(() => window.scrollY)).toBe(0);
+  expect((await siteSearch.boundingBox()).y).toBe(siteSearchTop);
+  expect(
+    (
+      await page
+        .getByRole("tab", { name: "MCP 工具 26", exact: true })
+        .boundingBox()
+    ).y,
+  ).toBe(tabTop);
+  const editor = page.locator(".tool-detail-panel");
+  await expect(
+    editor.getByRole("heading", { name: "list_configs", exact: true }),
+  ).toBeInViewport();
+  await editor.evaluate((el) => (el.scrollTop = el.scrollHeight));
+  await expect(
+    editor.getByRole("button", { name: "保存工具", exact: true }),
+  ).toBeInViewport();
+  await page.screenshot({
+    path: "/tmp/sitebridge-content-scroll.png",
+    animations: "disabled",
+  });
+  expect(h.errors).toEqual([]);
+});
+
+test("many directory and workspace cards retain full content height and scroll in their grid", async ({
+  page,
+}) => {
+  const h = await setup(page);
+  for (let i = 0; i < 16; i++) {
+    await h.store.saveGroup({ name: "Folder " + i, workspaceId: "default" });
+    await h.store.saveWorkspace({ name: "Workspace " + i });
+  }
+  await h.store.upsert({
+    id: "long-card",
+    name: "141 开发环境 Nacos ".repeat(3).trim(),
+    baseUrl: "https://nacos.example.test/",
+    workspaceId: "default",
+    enabled: false,
+    allowWrite: false,
+  });
+  await page.reload();
+  for (const menu of ["站点管理", "工作空间"]) {
+    await page.getByRole("menuitem", { name: menu, exact: true }).click();
+    const cards = page.locator(".page-content > .cards");
+    const metrics = await cards.evaluate((el) => ({
+      scroll: el.scrollHeight,
+      client: el.clientHeight,
+      bodies: [...el.querySelectorAll(".el-card__body")].map((body) => ({
+        scroll: body.scrollHeight,
+        client: body.clientHeight,
+        card: body.parentElement.getBoundingClientRect().height,
+        body: body.getBoundingClientRect().height,
+      })),
+    }));
+    expect(metrics.scroll).toBeGreaterThan(metrics.client);
+    expect(new Set(metrics.bodies.map((body) => body.card)).size).toBe(1);
+    for (const body of metrics.bodies) {
+      expect(body.scroll).toBeLessThanOrEqual(body.client + 1);
+      expect(body.body).toBeLessThanOrEqual(body.card);
+    }
+    await cards.evaluate((el) => (el.scrollTop = el.scrollHeight));
+    await expect
+      .poll(() => cards.evaluate((el) => el.scrollTop))
+      .toBeGreaterThan(0);
+    expect(await page.evaluate(() => window.scrollY)).toBe(0);
+    await expect(page.locator(".page-header")).toBeInViewport();
+    await expect(page.locator(".app-footer")).toBeInViewport();
+    if (menu === "站点管理")
+      await page.screenshot({
+        path: "/tmp/sitebridge-full-height-cards.png",
+        animations: "disabled",
+      });
+  }
+  expect(h.errors).toEqual([]);
+});
+
+test("real mouse drag uses a translucent DOM preview and removes it on drop", async ({
+  page,
+}) => {
+  const h = await setup(page);
+  await h.store.upsert({
+    id: "outside",
+    name: "Outside",
+    baseUrl: "https://outside.test/",
+    workspaceId: "default",
+    enabled: false,
+    allowWrite: false,
+  });
+  await page.reload();
+  const source = page.locator(".directory-card").filter({
+    has: page.getByRole("heading", { name: "Outside", exact: true }),
+  });
+  const target = page
+    .locator(".directory-card")
+    .filter({ has: page.getByRole("heading", { name: "LCRJ", exact: true }) });
+  await source.hover();
+  const a = await source.boundingBox(),
+    b = await target.boundingBox();
+  await page.mouse.move(a.x + 30, a.y + 30);
+  await page.mouse.down();
+  await page.mouse.move(a.x + 60, a.y + 60, { steps: 8 });
+  await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2, { steps: 12 });
+  const preview = page.locator(".card-drag-preview");
+  await expect(preview).toHaveCount(1);
+  await expect(preview).toHaveText("Outside");
+  const previewRect = await preview.boundingBox();
+  expect(previewRect.height).toBeLessThan(80);
+  expect(previewRect.width).toBeLessThanOrEqual(280);
+  await expect(preview.locator(".card-drag-preview-content")).toHaveCSS(
+    "opacity",
+    "0.7",
+  );
+  await expect(preview).toHaveCSS("opacity", "1");
+  await expect(preview).toHaveCSS("pointer-events", "none");
+  await expect(
+    target.locator(".drop-zone.is-active .drop-zone-emoji"),
+  ).toHaveText("👇");
+  await expect
+    .poll(
+      async () =>
+        (await preview.evaluate((el) => getComputedStyle(el).borderColor)) ===
+        (await target.evaluate((el) => getComputedStyle(el).borderColor)),
+    )
+    .toBe(true);
+  await page.screenshot({
+    path: "/tmp/sitebridge-real-drag-preview.png",
+    animations: "disabled",
+  });
+  await page.mouse.up();
+  await expect(preview).toHaveCount(0);
+  await expect(source).toHaveCount(0);
+  expect(h.errors).toEqual([]);
+});
+
+test("card titles and URLs show their complete text in quick tooltips", async ({
+  page,
+}) => {
+  const h = await setup(page);
+  const name = "Long site title ".repeat(4).trim();
+  const url = "https://tooltip.example.test/" + "long-path/".repeat(12);
+  await h.store.upsert({
+    id: "tooltip",
+    name,
+    baseUrl: url,
+    workspaceId: "default",
+    enabled: false,
+    allowWrite: false,
+  });
+  await page.reload();
+  const card = page
+    .locator(".directory-card")
+    .filter({ has: page.getByRole("heading", { name, exact: true }) });
+  await card.getByRole("heading", { name, exact: true }).hover();
+  await expect(page.getByRole("tooltip")).toHaveText(name, { timeout: 1500 });
+  await card.locator(".site-url a").hover();
+  await expect(
+    page
+      .getByRole("tooltip")
+      .filter({ hasText: "https://tooltip.example.test/" }),
+  ).toHaveText(h.data.siteItems.find((i) => i.id === "tooltip").baseUrl, {
+    timeout: 1500,
+  });
+  expect(h.errors).toEqual([]);
+});
+
+test("card copy button copies exact workspace/site coordinates without navigating", async ({
+  page,
+}) => {
+  await page.addInitScript(() =>
+    Object.defineProperty(navigator, "clipboard", {
+      configurable: true,
+      value: {
+        writeText: async (text) => {
+          window.__copiedText = text;
+        },
+      },
+    }),
+  );
+  const h = await setup(page);
+  await page.getByRole("heading", { name: "LCRJ", exact: true }).click();
+  const originalUrl = page.url();
+  const button = page.getByRole("button", {
+    name: "复制 AI 定位信息",
+    exact: true,
+  });
+  await expect(button).toBeVisible();
+  await button.click();
+  await expect(
+    page.getByText("已复制 AI 定位信息", { exact: true }),
+  ).toBeVisible();
+  const first = await page.evaluate(() => window.__copiedText);
+  expect(first).toContain('"workspaceId": "default"');
+  expect(first).toContain('"siteId": "s"');
+  expect(first).toContain("工作空间：默认工作空间");
+  expect(first).toContain("本地 Nacos");
+  expect(first).toContain("https://nacos.test/nacos");
+  expect(page.url()).toBe(originalUrl);
+  await h.store.upsert({
+    id: "s",
+    name: "Team Nacos",
+    baseUrl: "https://team.test/nacos",
+    workspaceId: "team",
+    enabled: false,
+    allowWrite: false,
+  });
+  await page.goto("/options.html#sites?workspaceId=team");
+  await page.reload();
+  await page
+    .getByRole("button", { name: "复制 AI 定位信息", exact: true })
+    .click();
+  const second = await page.evaluate(() => window.__copiedText);
+  expect(second).toContain('"workspaceId": "team"');
+  expect(second).toContain('"siteId": "s"');
+  expect(second).toContain("工作空间：团队环境");
+  expect(second).toContain("Team Nacos");
+  expect(second).not.toContain('"workspaceId": "default"');
+  await page.screenshot({
+    path: "/tmp/sitebridge-copy-location.png",
+    animations: "disabled",
+  });
+  expect(h.errors).toEqual([]);
+});
+
+test("workspace switch preserves menus and resets only site/group detail routes", async ({
+  page,
+}) => {
+  const h = await setup(page);
+  await h.store.upsert({
+    id: "s",
+    name: "Team Site",
+    baseUrl: "https://team.test/",
+    workspaceId: "team",
+    enabled: false,
+    allowWrite: false,
+  });
+  await h.store.forWorkspace("team").saveTool("s", 1, undefined, {
+    name: "team_status",
+    description: "Team status",
+    inputSchema: { type: "object", properties: {} },
+    request: { method: "GET", path: "/status" },
+    response: { format: "json" },
+    enabled: true,
+  });
+  await page.reload();
+  await page.getByRole("menuitem", { name: /^站点工具/ }).click();
+  await expect(page.getByText("list_configs", { exact: true })).toBeVisible();
+  await page.locator(".space-trigger").click();
+  await page.getByRole("menuitem", { name: "团队环境", exact: true }).click();
+  await expect(page.locator("main h1")).toHaveText("站点工具");
+  await expect(page.getByText("team_status", { exact: true })).toBeVisible();
+  await expect(page.getByText("list_configs", { exact: true })).toHaveCount(0);
+  expect(page.url()).toContain("#tools?workspaceId=team");
+  expect(h.data.defaultWorkspaceId).toBe("default");
+  await page.getByRole("menuitem", { name: "设置", exact: true }).click();
+  await page.locator(".space-trigger").click();
+  await page.getByRole("menuitem", { name: /^默认工作空间/ }).click();
+  await expect(page.locator("main h1")).toHaveText("设置");
+  await page.getByRole("menuitem", { name: "站点管理", exact: true }).click();
+  await page.getByRole("heading", { name: "LCRJ", exact: true }).click();
+  await page.locator(".space-trigger").click();
+  await page.getByRole("menuitem", { name: "团队环境", exact: true }).click();
+  await expect(page.locator("main h1")).toHaveText("站点管理");
+  await expect(
+    page.getByRole("heading", { name: "Team Site", exact: true }),
+  ).toBeVisible();
+  expect(page.url()).toContain("#sites?workspaceId=team");
+  expect(h.errors).toEqual([]);
+});
+
+test("breadcrumb subscription badge opens and locates its subscription", async ({
+  page,
+}) => {
+  const h = await setup(page);
+  h.data.subscriptions = {
+    "sub-one": {
+      id: "sub-one",
+      gistId: "abc",
+      name: "Team source",
+      version: "v1",
+      scope: {
+        spaces: ["source"],
+        groups: [],
+        sites: [],
+        tools: [],
+        excludedSpaces: [],
+      },
+      source: {
+        format: "site-bridge",
+        version: 4,
+        workspaces: [{ id: "source", name: "Source space" }],
+        siteItems: [],
+      },
+      spaces: { source: { workspaceId: "default" } },
+      updatedAt: new Date().toISOString(),
+    },
+  };
+  await page.reload();
+  await page.getByRole("heading", { name: "LCRJ", exact: true }).click();
+  await page.getByRole("heading", { name: "本地 Nacos", exact: true }).click();
+  await page.locator(".el-breadcrumb .subscription-link").click();
+  await expect(
+    page.getByRole("tab", { name: "我的订阅", exact: true }),
+  ).toHaveAttribute("aria-selected", "true");
+  const record = page.locator("#subscription-sub-one");
+  await expect(record).toContainText("Team source");
+  await expect(record).toHaveClass(/subscription-highlight/);
+  await expect(record).toBeInViewport();
+  await expect(record).toBeFocused();
+  expect(page.url()).toContain("#sharing/sub-one/subscriptions");
+  expect(h.errors).toEqual([]);
+});
+
+test("cancel subscription delete removes subscribed spaces and preserves independent local copies", async ({
+  page,
+}) => {
+  const h = await setup(page);
+  await h.store.upsert({
+    id: "team-site",
+    name: "Team service",
+    baseUrl: "https://team.test/",
+    workspaceId: "team",
+    enabled: false,
+    allowWrite: false,
+  });
+  h.data.subscriptions = {
+    "sub-test": {
+      id: "sub-test",
+      gistId: "abc",
+      name: "Source",
+      version: "v1",
+      scope: {
+        spaces: ["source"],
+        groups: [],
+        sites: [],
+        tools: [],
+        excludedSpaces: [],
+      },
+      source: {
+        format: "site-bridge",
+        version: 4,
+        workspaces: [{ id: "source", name: "Remote" }],
+        siteItems: [],
+      },
+      spaces: { source: { workspaceId: "team" } },
+      updatedAt: new Date().toISOString(),
+    },
+  };
+  await page.goto("/options.html#sharing/sub-test/subscriptions");
+  await page.reload();
+  await page
+    .getByRole("button", { name: "复制为本地内容", exact: true })
+    .click();
+  await expect.poll(() => h.data.workspaces.length).toBe(3);
+  const copy = h.data.workspaces.find(
+    (w) => !["default", "team"].includes(w.id),
+  );
+  expect(copy.name).toMatch(/^团队环境 · [a-f0-9]{6}$/);
+  await page.getByRole("button", { name: "取消订阅", exact: true }).click();
+  await page
+    .getByRole("radio", { name: "删除订阅内容", exact: true })
+    .locator("..")
+    .click();
+  await expect(
+    page.getByRole("radio", { name: "删除订阅内容", exact: true }),
+  ).toBeChecked();
+  await page
+    .getByRole("dialog")
+    .getByRole("button", { name: "确认", exact: true })
+    .click();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  expect(h.data.subscriptions["sub-test"]).toBeUndefined();
+  expect(h.data.workspaces.some((w) => w.id === "team")).toBe(false);
+  expect(h.data.siteItems.some((i) => i.workspaceId === "team")).toBe(false);
+  expect(h.data.workspaces.some((w) => w.id === copy.id)).toBe(true);
+  expect(h.data.siteItems.some((i) => i.workspaceId === copy.id)).toBe(true);
+  expect(h.data.workspaces.some((w) => w.id === "default")).toBe(true);
+  expect(h.errors).toEqual([]);
+});
+
+test("missing remote share can be removed locally only after confirmation", async ({
+  page,
+}) => {
+  const methods = [];
+  const h = await setup(page, {
+    fetcher: async (url, options = {}) => {
+      methods.push(options.method || "GET");
+      return Response.json({}, { status: 404 });
+    },
+  });
+  h.data.cloudSync = {
+    token: "fixture-token",
+    account: "fixture",
+    authMethod: "oauth",
+    gistId: "def",
+    shares: [{ id: "abc", name: "Old share", version: "v1" }],
+  };
+  await page.goto("/options.html#sharing");
+  await page.reload();
+  const message =
+    "云端分享不存在或当前账号无权访问。是否仅移除本机分享记录？不会删除云端内容。";
+  await page.getByRole("button", { name: "删除", exact: true }).click();
+  await page.getByRole("button", { name: "确认", exact: true }).click();
+  await expect(page.getByText(message, { exact: true })).toBeVisible();
+  const localConfirm = page
+    .locator(".el-message-box")
+    .filter({ hasText: message });
+  await localConfirm.getByRole("button", { name: "取消", exact: true }).click();
+  await expect(localConfirm).toHaveCount(0);
+  expect(h.data.cloudSync.shares.length).toBe(1);
+  await page.getByRole("button", { name: "删除", exact: true }).click();
+  await page.getByRole("button", { name: "确认", exact: true }).click();
+  await expect(page.getByText(message, { exact: true })).toBeVisible();
+  await localConfirm.getByRole("button", { name: "确认", exact: true }).click();
+  await expect(
+    page.getByText("本机分享记录已移除", { exact: true }),
+  ).toBeVisible();
+  await expect(page.getByText("Old share", { exact: true })).toHaveCount(0);
+  expect(h.data.cloudSync.shares.length).toBe(0);
+  expect(methods).toEqual(["GET", "GET"]);
+  expect(h.errors).toEqual([]);
+});
+
+test("tree select-all controls all tools and reflects partial tool selection", async ({
+  page,
+}) => {
+  const h = await setup(page);
+  const config = (await h.store.loadAll()).configsByWorkspace.default.s;
+  await h.store.saveTool("s", config.revision, undefined, {
+    ...config.tools[0],
+    name: "get_config",
+  });
+  await page.reload();
+  await page.getByRole("button", { name: "导出", exact: true }).click();
+  const dialog = page.getByRole("dialog");
+  const all = dialog.getByRole("checkbox", { name: "全选内容", exact: true });
+  await expect(all).toBeChecked();
+  await all.locator("..").click();
+  await expect(all).not.toBeChecked();
+  await dialog.getByText("本地 Nacos", { exact: true }).click();
+  const one = dialog.getByRole("checkbox", {
+      name: "list_configs",
+      exact: true,
+    }),
+    two = dialog.getByRole("checkbox", { name: "get_config", exact: true });
+  await expect(one).not.toBeChecked();
+  await expect(two).not.toBeChecked();
+  await one.locator("..").click();
+  await expect(all).toHaveJSProperty("indeterminate", true);
+  await all.locator("..").click();
+  await expect(all).toBeChecked();
+  await expect(one).toBeChecked();
+  await expect(two).toBeChecked();
+  await all.locator("..").click();
+  await expect(one).not.toBeChecked();
+  await expect(two).not.toBeChecked();
+  await expect(all).toHaveJSProperty("indeterminate", false);
+  expect(h.errors).toEqual([]);
+});
+
+test("new subscription updates the workspace picker before slow tool refresh and external changes stay in sync", async ({
+  page,
+}) => {
+  const share = serializeTransferFile(
+    {
+      workspaces: [{ id: "source", name: "New subscribed space" }],
+      groups: [],
+      sites: [],
+    },
+    { kind: "share", name: "Team source" },
+  );
+  const h = await setup(page, {
+    workspaceDelayMs: 1000,
+    fetcher: async () =>
+      Response.json({
+        id: "abc",
+        history: [{ version: "v1" }],
+        files: { "sitebridge.share.json": { content: JSON.stringify(share) } },
+      }),
+  });
+  await page.getByRole("menuitem", { name: "分享", exact: true }).click();
+  await page.getByRole("tab", { name: "我的订阅", exact: true }).click();
+  await page.getByRole("button", { name: "添加订阅", exact: true }).click();
+  await page.getByLabel("订阅名称", { exact: true }).fill("Team subscription");
+  await page
+    .getByLabel("分享链接", { exact: true })
+    .fill("https://gist.github.com/abc");
+  await page
+    .getByRole("dialog")
+    .getByRole("button", { name: "选择订阅内容", exact: true })
+    .click();
+  await page
+    .getByRole("dialog")
+    .getByRole("button", { name: "确认订阅范围", exact: true })
+    .click();
+  await page
+    .getByRole("dialog")
+    .getByRole("button", { name: "应用更新", exact: true })
+    .click();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await page.locator(".space-trigger").click();
+  await expect(
+    page.getByRole("menuitem", {
+      name: "New subscribed space 订阅",
+      exact: true,
+    }),
+  ).toBeVisible({ timeout: 600 });
+  expect(h.data.defaultWorkspaceId).toBe("default");
+  await page.keyboard.press("Escape");
+  h.data.workspaces.push({ id: "external", name: "External workspace" });
+  await page.evaluate(() =>
+    chrome.storage.onChanged.__dispatch({ workspaces: {} }, "local"),
+  );
+  await page.locator(".space-trigger").click();
+  await expect(
+    page.getByRole("menuitem", { name: "External workspace", exact: true }),
+  ).toBeVisible({ timeout: 600 });
+  expect(h.errors).toEqual([]);
+});
+
+test("Chinese and English keep the shared frame and navigation metrics stable", async ({
+  page,
+}) => {
+  const h = await setup(page);
+  const metrics = () =>
+    page.evaluate(() => {
+      const box = (selector) => {
+        const r = document.querySelector(selector).getBoundingClientRect();
+        return { y: r.y, height: r.height };
+      };
+      return {
+        header: box(".page-header"),
+        heading: box("main h1"),
+        content: box(".app-business"),
+        footer: box(".app-footer"),
+        menu: box(".el-menu-item"),
+        font: getComputedStyle(document.querySelector(".el-button")).fontFamily,
+        bodyFont: getComputedStyle(document.body).fontFamily,
+      };
+    });
+  const before = await metrics();
+  expect(before.font).toBe(before.bodyFont);
+  await page.getByRole("button", { name: "语言", exact: true }).click();
+  await page.getByRole("menuitem", { name: "English", exact: true }).click();
+  await expect(page.locator("html")).toHaveAttribute("lang", "en");
+  expect(await metrics()).toEqual(before);
+  await page.getByRole("button", { name: "Language", exact: true }).click();
+  await page.getByRole("menuitem", { name: "中文", exact: true }).click();
+  await expect(page.locator("html")).toHaveAttribute("lang", "zh-CN");
+  expect(await metrics()).toEqual(before);
+  expect(h.errors).toEqual([]);
+});
+
+test("workspace divider stays fixed for Chinese and English names with and without badges", async ({
+  page,
+}) => {
+  const h = await setup(page);
+  await h.store.saveWorkspace({ id: "team", name: "test1" });
+  await page.reload();
+  const metrics = () =>
+    page.evaluate(() => {
+      const r = document
+        .querySelector(".sidebar-bottom")
+        .getBoundingClientRect();
+      const b = document
+        .querySelector(".space-trigger")
+        .getBoundingClientRect();
+      return { top: r.y, height: r.height, buttonHeight: b.height };
+    });
+  const before = await metrics();
+  await page.locator(".space-trigger").click();
+  await page.getByRole("menuitem", { name: "test1", exact: true }).click();
+  await expect(page.locator(".space-trigger")).toContainText("test1");
+  expect(await metrics()).toEqual(before);
+  await page.locator(".space-trigger").click();
+  await page.getByRole("menuitem", { name: /^默认工作空间/ }).click();
+  await expect(page.locator(".space-trigger")).toContainText("AI");
+  expect(await metrics()).toEqual(before);
   expect(h.errors).toEqual([]);
 });

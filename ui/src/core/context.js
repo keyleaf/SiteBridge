@@ -51,6 +51,8 @@ export function createContext(api = globalThis.chrome) {
       subscriptionForWorkspace(data.value.subscriptions, workspaceId.value),
     );
   const extraEnglish = {
+    切换到浅色: "Switch to light mode",
+    切换到深色: "Switch to dark mode",
     同步与恢复: "Sync and restore",
     新建分享: "New share",
     订阅来源: "Subscription source",
@@ -136,12 +138,41 @@ export function createContext(api = globalThis.chrome) {
     location.hash = hash;
     route.value = readRoute(hash);
   }
-  async function refresh() {
-    const next = await manage("workspace");
-    data.value = next;
-    if (!next.workspaces.some((w) => w.id === workspaceId.value))
-      workspaceId.value = next.defaultWorkspaceId || "";
-    return next;
+  let refreshPromise,
+    dataRevision = 0;
+  async function refreshDirectory() {
+    const raw = await api.storage.local.get([
+      "workspaces",
+      "defaultWorkspaceId",
+      "subscriptions",
+    ]);
+    if (!Array.isArray(raw.workspaces)) return;
+    data.value = {
+      ...data.value,
+      workspaces: raw.workspaces,
+      defaultWorkspaceId: raw.defaultWorkspaceId || "",
+      subscriptions: raw.subscriptions || {},
+    };
+    if (!raw.workspaces.some((w) => w.id === workspaceId.value))
+      workspaceId.value = raw.defaultWorkspaceId || "";
+  }
+  function refresh() {
+    if (!refreshPromise)
+      refreshPromise = (async () => {
+        for (;;) {
+          const revision = dataRevision;
+          await refreshDirectory();
+          const next = await manage("workspace");
+          if (revision !== dataRevision) continue;
+          data.value = next;
+          if (!next.workspaces.some((w) => w.id === workspaceId.value))
+            workspaceId.value = next.defaultWorkspaceId || "";
+          return next;
+        }
+      })().finally(() => {
+        refreshPromise = undefined;
+      });
+    return refreshPromise;
   }
   async function refreshCloud() {
     cloudState.value = await cloud("status");
@@ -202,6 +233,18 @@ export function createContext(api = globalThis.chrome) {
   const onStorage = (changes, area) => {
     if (area === "session" && (changes.bridgeStatus || changes.clientPresence))
       void run("status", refreshStatus);
+    if (
+      area === "local" &&
+      ["workspaces", "defaultWorkspaceId", "subscriptions"].some((key) =>
+        Object.hasOwn(changes, key),
+      )
+    ) {
+      dataRevision++;
+      void run("directory-refresh", async () => {
+        await refreshDirectory();
+        if (!dirty.value) await refresh();
+      });
+    }
   };
   api?.storage?.onChanged?.addListener(onStorage);
   const onPermissions = () => void run("permissions", refreshPermissions);
@@ -248,6 +291,7 @@ export function createContext(api = globalThis.chrome) {
     confirm,
     go,
     refresh,
+    refreshDirectory,
     refreshCloud,
     refreshStatus,
     refreshPermissions,

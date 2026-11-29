@@ -1,5 +1,14 @@
 <script setup>
-import { inject, ref, computed, onMounted, onUnmounted, reactive } from "vue";
+import {
+  inject,
+  ref,
+  computed,
+  onMounted,
+  onUnmounted,
+  reactive,
+  watch,
+  nextTick,
+} from "vue";
 import { ElMessage } from "element-plus";
 import {
   Refresh,
@@ -13,7 +22,7 @@ import { exportTransfer, serializeTransfer } from "../../../shared/transfer.js";
 const c = inject(Context),
   { t, cloudState: state } = c,
   sharing = computed(() => c.route.value.view === "sharing"),
-  tab = ref("shares"),
+  tab = ref(c.route.value.tab === "subscriptions" ? "subscriptions" : "shares"),
   transfer = ref(),
   candidates = ref(false),
   backupId = ref(""),
@@ -203,7 +212,18 @@ async function chooseShare() {
 }
 async function deleteShare(record) {
   await c.confirm(t("删除云端 Gist 和本机记录，原分享链接将失效。"));
-  await c.cloud("deleteShare", { id: record.id });
+  const result = await c.cloud("deleteShare", { id: record.id });
+  if (result.localRemovalRequired) {
+    await c.confirm(
+      t(
+        result.reason === "not_found"
+          ? "云端分享不存在或当前账号无权访问。是否仅移除本机分享记录？不会删除云端内容。"
+          : "Gist 中没有新版分享文件。是否仅移除本机分享记录？云端内容将保留。",
+      ),
+    );
+    await c.cloud("forgetShare", { id: record.id });
+    ElMessage.success(t("本机分享记录已移除"));
+  }
   await refresh();
 }
 async function importShare() {
@@ -258,6 +278,7 @@ function checkSubscription(record) {
 }
 async function applySubscription() {
   await c.cloud("subscriptionApply", { key: subscriptionPlan.value.key });
+  await c.refreshDirectory();
   subscriptionReview.value = false;
   await c.refresh();
   await refresh();
@@ -295,6 +316,23 @@ const summaryRows = computed(() =>
         ...s,
       }))
     : [],
+);
+watch(
+  () => [
+    c.route.value.view,
+    c.route.value.id,
+    c.route.value.tab,
+    state.value.subscriptions,
+  ],
+  async () => {
+    if (!sharing.value || c.route.value.tab !== "subscriptions") return;
+    tab.value = "subscriptions";
+    await nextTick();
+    const target = document.getElementById("subscription-" + c.route.value.id);
+    target?.scrollIntoView({ block: "nearest" });
+    target?.focus({ preventScroll: true });
+  },
+  { immediate: true },
 );
 onMounted(() => c.run("cloud-load", load));
 onUnmounted(() => {
@@ -513,7 +551,12 @@ onUnmounted(() => {
       <div
         v-for="subscription in state.subscriptions"
         :key="subscription.id"
+        :id="'subscription-' + subscription.id"
         class="cloud-item"
+        :class="{
+          'subscription-highlight': c.route.value.id === subscription.id,
+        }"
+        tabindex="-1"
       >
         <div class="cloud-row">
           <a

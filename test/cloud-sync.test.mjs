@@ -169,3 +169,17 @@ test('saved merge strategy requires conflict resolution and explicit override do
 test('remote strategy without cloud backup and invalid execution mode never fall back to uploading local data',async()=>{
  const h=fixture();await seed(h);const gh=fakeGitHub(),sync=createCloudSync(h.api,h.store,{fetcher:gh.fetcher});h.data.cloudSync={token:'gh',account:'tester',authMethod:'oauth'};const before=await h.store.cloudSnapshot();await sync('saveSyncStrategy',{strategy:'remote'});let plan=await sync('plan');assert.equal(plan.strategy,'remote');await assert.rejects(sync('execute',{key:plan.key}),/云端尚无备份/);assert.equal(gh.calls.some(c=>c.options.method==='POST'),false);assert.deepEqual(await h.store.cloudSnapshot(),before);await sync('saveSyncStrategy',{strategy:'local'});plan=await sync('plan');await assert.rejects(sync('execute',{key:plan.key,mode:'bad'}),/无效的同步策略/);await sync('execute',{key:plan.key});assert.equal(gh.gists.size,1);
 });
+
+
+test('missing or renamed share requires explicit local removal; other failures preserve record',async()=>{
+ for(const scenario of ['404','renamed','403','network']){
+  const h=fixture(),calls=[];h.data.cloudSync={token:'gh',account:'tester',authMethod:'oauth',gistId:'def',shares:[{id:'abc',name:'Old',version:'v1'}]};
+  const fetcher=async(url,options={})=>{calls.push({url,options});if(scenario==='network')throw new Error('offline');if(scenario==='renamed')return Response.json({id:'abc',history:[{version:'v1'}],files:{'sitebridge.sitebridge':{content:'old'}}});return Response.json({}, {status:Number(scenario)});};
+  const sync=createCloudSync(h.api,h.store,{fetcher});
+  if(['404','renamed'].includes(scenario)){const result=await sync('deleteShare',{id:'abc'});assert.equal(result.localRemovalRequired,true);assert.equal(result.reason,scenario==='404'?'not_found':'file_missing');}
+  else await assert.rejects(sync('deleteShare',{id:'abc'}),scenario==='403'?/HTTP 403/:/offline/);
+  assert.equal(h.data.cloudSync.shares.length,1);assert(!calls.some(c=>c.options.method==='DELETE'));
+  const before=calls.length;h.data.cloudSync.tokenExpiresAt=1;delete h.data.cloudSync.token;
+  await sync('forgetShare',{id:'abc'});assert.equal(h.data.cloudSync.shares.length,0);assert.equal(calls.length,before);
+ }
+});

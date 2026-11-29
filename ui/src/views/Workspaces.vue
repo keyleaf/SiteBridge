@@ -1,4 +1,5 @@
 <script setup>
+import TextTooltip from "../components/TextTooltip.vue";
 import { inject, ref, reactive, computed } from "vue";
 import { ElMessage } from "element-plus";
 import { Grid, MoreFilled } from "@element-plus/icons-vue";
@@ -84,7 +85,9 @@ async function action(command, space) {
           "
         >
           <el-icon><Grid /></el-icon>
-          <h3>{{ space.name }}</h3>
+          <TextTooltip :content="space.name"
+            ><h3>{{ space.name }}</h3></TextTooltip
+          >
         </div>
         <el-dropdown
           trigger="click"

@@ -625,5 +625,14 @@ export default {
   "count.requests.one": "{count} request",
   "count.sessions.one": "{count} session",
   "builtin.update_site": "Update specified site fields: name, baseUrl, groupId, or enabled. Omitted fields stay unchanged. URL changes clear authentication, disable existing tools, and stop capture. Enabling requires existing Chrome access; no permissions are granted automatically.",
-  "capture.allTabs": "Capturing all accessible tabs of this site, including incognito tabs if you allowed this extension to run there."
+  "capture.allTabs": "Capturing all accessible tabs of this site, including incognito tabs if you allowed this extension to run there.",
+  "复制 AI 定位信息": "Copy AI location",
+  "已复制 AI 定位信息": "AI location copied",
+  "ai.siteLocation": "Use this site in SiteBridge:\nWorkspace: {workspace}\nSite: {name}\nURL: {url}\n\n{coordinates}\n\nAlways include the workspaceId and siteId above in subsequent calls.",
+  "查看订阅": "View subscription",
+  "云端分享不存在或当前账号无权访问。是否仅移除本机分享记录？不会删除云端内容。": "The remote share is missing or inaccessible to this account. Remove only the local share record? Remote content will not be deleted.",
+  "Gist 中没有新版分享文件。是否仅移除本机分享记录？云端内容将保留。": "This Gist has no current share file. Remove only the local share record? Remote content will be kept.",
+  "本机分享记录已移除": "Local share record removed",
+  "全选": "Select all",
+  "全选内容": "Select all content",
 };

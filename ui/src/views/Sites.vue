@@ -1,5 +1,6 @@
 <script setup>
-import { computed, inject, ref, reactive } from "vue";
+import TextTooltip from "../components/TextTooltip.vue";
+import { computed, inject, ref, reactive, onUnmounted } from "vue";
 import { ElMessage, ElMessageBox } from "element-plus";
 import {
   Folder,
@@ -42,9 +43,34 @@ const c = inject(Context),
   }),
   transfer = ref(),
   drag = ref(null),
-  drop = reactive({ id: "", side: "" });
+  drop = reactive({ id: "", side: "", vertical: false });
+function openCard(event, item) {
+  if (event.target.closest("button,a,input,.el-dropdown")) return;
+  void c.run("navigation", () =>
+    c.go(item.type === "group" ? "group" : "site", item.id),
+  );
+}
 function copy(text) {
   return navigator.clipboard.writeText(text);
+}
+async function copyLocation(item) {
+  const space = c.data.value.workspaces.find(
+    (space) => space.id === item.workspaceId,
+  );
+  const coordinates = JSON.stringify(
+    { workspaceId: item.workspaceId, siteId: item.id },
+    null,
+    2,
+  );
+  await copy(
+    t("ai.siteLocation", {
+      workspace: space?.name || item.workspaceId,
+      name: item.name,
+      url: item.baseUrl,
+      coordinates,
+    }),
+  );
+  ElMessage.success(t("已复制 AI 定位信息"));
 }
 function newSite() {
   Object.assign(site, { name: "", baseUrl: "", groupId: parentId.value });
@@ -153,6 +179,8 @@ async function deleteItem() {
   removeOpen.value = false;
   await c.refresh();
 }
+let clearDragPreview = () => {};
+onUnmounted(() => clearDragPreview());
 function start(event, item) {
   if (locked.value || event.target.closest("button,a,input")) {
     event.preventDefault();
@@ -161,9 +189,57 @@ function start(event, item) {
   drag.value = item;
   event.dataTransfer.setData("text/plain", item.id);
   event.dataTransfer.effectAllowed = "move";
+  clearDragPreview();
+  const preview = document.createElement("div");
+  preview.className = "card-drag-preview";
+  preview.setAttribute("aria-hidden", "true");
+  preview.setAttribute("inert", "");
+  const content = document.createElement("div");
+  content.className = "card-drag-preview-content";
+  const icon = event.currentTarget.querySelector(".card-title .el-icon");
+  if (icon) content.append(icon.cloneNode(true));
+  const title = document.createElement("span");
+  title.textContent = item.name;
+  content.append(title);
+  preview.append(content);
+  document.body.append(preview);
+  const movePreview = (e) => {
+    preview.style.left =
+      Math.max(
+        8,
+        Math.min(window.innerWidth - preview.offsetWidth - 8, e.clientX + 16),
+      ) + "px";
+    preview.style.top =
+      Math.max(
+        8,
+        Math.min(window.innerHeight - preview.offsetHeight - 8, e.clientY + 16),
+      ) + "px";
+  };
+  movePreview(event);
+  // Suppress Chrome's opaque native image; render the translucent preview ourselves.
+  const image = document.createElement("canvas");
+  image.width = image.height = 1;
+  Object.assign(image.style, { position: "fixed", left: "-10000px", top: "0" });
+  document.body.append(image);
+  event.dataTransfer.setDragImage(image, 0, 0);
+  const clear = () => {
+    preview.remove();
+    image.remove();
+    document.removeEventListener("dragover", movePreview, true);
+    document.removeEventListener("drop", clear, true);
+    document.removeEventListener("dragend", clear, true);
+    clearDragPreview = () => {};
+  };
+  clearDragPreview = clear;
+  document.addEventListener("dragover", movePreview, true);
+  document.addEventListener("drop", clear, true);
+  document.addEventListener("dragend", clear, true);
 }
 function over(event, item) {
-  if (!drag.value || item.id === drag.value.id) return;
+  if (!drag.value || item.id === drag.value.id) {
+    drop.id = "";
+    return;
+  }
   event.preventDefault();
   const rect = event.currentTarget.getBoundingClientRect(),
     columns = getComputedStyle(
@@ -173,6 +249,7 @@ function over(event, item) {
       columns > 1
         ? (event.clientX - rect.left) / rect.width
         : (event.clientY - rect.top) / rect.height;
+  drop.vertical = columns === 1;
   drop.id = item.id;
   drop.side = ratio < 0.25 ? "before" : ratio > 0.75 ? "after" : "inside";
 }
@@ -258,81 +335,115 @@ async function dropped(event, item) {
       :key="item.id"
       shadow="never"
       class="directory-card"
-      :class="drop.id === item.id ? 'drop-' + drop.side : ''"
+      :class="{
+        'drop-target': drop.id === item.id,
+        'drag-source': drag?.id === item.id,
+      }"
+      tabindex="0"
+      role="link"
+      :aria-label="item.name"
+      @click="(event) => openCard(event, item)"
+      @keydown.enter.self.prevent="(event) => openCard(event, item)"
+      @keydown.space.self.prevent="(event) => openCard(event, item)"
       :draggable="!locked"
       @dragstart="(event) => start(event, item)"
       @dragover="(event) => over(event, item)"
+      @dragleave="
+        (event) => {
+          if (!event.currentTarget.contains(event.relatedTarget)) drop.id = '';
+        }
+      "
       @drop.stop="(event) => dropped(event, item)"
       @dragend="
         drag = null;
         drop.id = '';
       "
     >
-      <span v-if="!locked" class="card-corner" /><span
+      <span v-if="!locked" class="card-corner" />
+      <div
         v-if="drop.id === item.id"
-        class="drop-label"
-        >{{
-          t(
-            drop.side === "before"
-              ? "排在前面"
-              : drop.side === "after"
-                ? "排在后面"
-                : item.type === "group"
-                  ? "放入分组"
-                  : "创建分组",
-          )
-        }}</span
+        class="drop-zones"
+        :class="{ 'drop-zones-vertical': drop.vertical }"
+        aria-hidden="true"
       >
-      <div class="card-top">
-        <div
-          class="card-title"
-          @click="
-            c.run('navigation', () =>
-              c.go(item.type === 'group' ? 'group' : 'site', item.id),
-            )
-          "
+        <span
+          v-for="[side, label] in [
+            ['before', '排在前面'],
+            ['inside', item.type === 'group' ? '放入分组' : '创建分组'],
+            ['after', '排在后面'],
+          ]"
+          :key="side"
+          class="drop-zone"
+          :class="{ 'is-active': drop.side === side }"
+          ><span v-if="drop.side === side" class="drop-label">{{
+            t(label)
+          }}</span
+          ><span v-if="drop.side === side" class="drop-zone-emoji">{{
+            side === "before" ? "👈" : side === "after" ? "👉" : "👇"
+          }}</span></span
         >
+      </div>
+      <div class="card-top">
+        <div class="card-title">
           <el-icon size="22"
             ><component :is="item.type === 'group' ? Folder : Link"
           /></el-icon>
-          <h3>{{ item.name }}</h3>
+          <TextTooltip :content="item.name" :disabled="!!drag"
+            ><h3>{{ item.name }}</h3></TextTooltip
+          >
         </div>
-        <el-dropdown
-          trigger="click"
-          @command="
-            (command) => c.run('card-action', () => action(command, item))
-          "
-          ><el-button
-            text
-            class="more-button"
-            :icon="MoreFilled"
-            :aria-label="t('更多操作')"
-          /><template #dropdown
-            ><el-dropdown-menu
-              ><el-dropdown-item command="export">{{
-                t("导出")
-              }}</el-dropdown-item
-              ><el-dropdown-item v-if="!locked" command="rename">{{
-                t("重命名")
-              }}</el-dropdown-item
-              ><el-dropdown-item v-if="!locked" command="delete" divided>{{
-                t("删除")
-              }}</el-dropdown-item></el-dropdown-menu
-            ></template
-          ></el-dropdown
-        >
+        <div class="card-actions">
+          <TextTooltip
+            v-if="item.type === 'site'"
+            :content="t('复制 AI 定位信息')"
+            :disabled="!!drag"
+          >
+            <el-button
+              text
+              :icon="CopyDocument"
+              :aria-label="t('复制 AI 定位信息')"
+              :loading="c.busy.has('copy-location:' + item.id)"
+              @click.stop="
+                c.run('copy-location:' + item.id, () => copyLocation(item))
+              "
+            />
+          </TextTooltip>
+          <el-dropdown
+            trigger="click"
+            @command="
+              (command) => c.run('card-action', () => action(command, item))
+            "
+            ><el-button
+              text
+              class="more-button"
+              :icon="MoreFilled"
+              :aria-label="t('更多操作')"
+            /><template #dropdown
+              ><el-dropdown-menu
+                ><el-dropdown-item command="export">{{
+                  t("导出")
+                }}</el-dropdown-item
+                ><el-dropdown-item v-if="!locked" command="rename">{{
+                  t("重命名")
+                }}</el-dropdown-item
+                ><el-dropdown-item v-if="!locked" command="delete" divided>{{
+                  t("删除")
+                }}</el-dropdown-item></el-dropdown-menu
+              ></template
+            ></el-dropdown
+          >
+        </div>
       </div>
       <template v-if="item.type === 'site'"
         ><div class="site-url">
-          <a :href="item.baseUrl" target="_blank" rel="noopener noreferrer">{{
-            item.baseUrl
-          }}</a><el-button
-            text
-            size="small"
-            :icon="CopyDocument"
-            :aria-label="t('复制链接')"
-            @click="c.run('copy', () => copy(item.baseUrl))"
-          />
+          <TextTooltip :content="item.baseUrl" :disabled="!!drag"
+            ><a
+              :href="item.baseUrl"
+              target="_blank"
+              rel="noopener noreferrer"
+              >{{ item.baseUrl }}</a
+            ></TextTooltip
+          >
         </div>
         <div class="card-meta">
           <el-tag
