@@ -1,6 +1,6 @@
 import { subscriptionForWorkspace, remapSubscription } from '../shared/subscriptions.js';
 import { parseTransfer } from '../shared/transfer.js';
-import { makeBackup, validateBackup, equal } from '../shared/cloud-sync.js';
+import { makeBackup, validateBackup, equal, assertWorkspaceUnlocked, assertCloudPreservesLocks } from '../shared/cloud-sync.js';
 import { workspaceAPI, migrateWorkspaceData, serializeStorage } from "./workspace-storage.js";
 import { toSiteItems, splitSiteItems, patchSiteItems, validateSiteItems } from "../shared/site-items.js";
 import { mergeTransfer } from "../shared/transfer.js";
@@ -431,6 +431,10 @@ export function createSiteStore(apiProvider,definitions){
   function inner(id){if(!cache.has(id))cache.set(id,createScopedSiteStore(()=>workspaceAPI(apiProvider(),id),definitions));return cache.get(id);}
   const run=fn=>serializeStorage(apiProvider(),fn);
   async function invoke(id,key,args,raw){
+    if(raw.lockedWorkspaceIds?.includes(id)) {
+      if(key==='enablePending')return false;
+      if(!['load','credentialStatus','fixedToken','previewDeleteGroup'].includes(key))assertWorkspaceUnlocked(raw,id);
+    }
     const subscription=subscriptionForWorkspace(raw.subscriptions,id);
     if(subscription){
       const allowed=['load','credentialStatus','fixedToken','enablePending','saveAuth','setDefaultWorkspace'];
@@ -451,13 +455,22 @@ export function createSiteStore(apiProvider,definitions){
     for(const w of raw.workspaces)states.push(await inner(w.id).load());
     raw=await apiProvider().storage.local.get(null);
     const configsByWorkspace=Object.fromEntries(states.map((state,index)=>[raw.workspaces[index].id,state.configs]));
-    return {subscriptions:raw.subscriptions||{},workspaces:raw.workspaces,defaultWorkspaceId:raw.defaultWorkspaceId,siteItems:raw.siteItems,sites:states.flatMap(s=>s.sites),groups:states.flatMap(s=>s.groups),configs:configsByWorkspace[raw.defaultWorkspaceId]||{},configsByWorkspace};
+    return {lockedWorkspaceIds:raw.lockedWorkspaceIds||[],subscriptions:raw.subscriptions||{},workspaces:raw.workspaces,defaultWorkspaceId:raw.defaultWorkspaceId,siteItems:raw.siteItems,sites:states.flatMap(s=>s.sites),groups:states.flatMap(s=>s.groups),configs:configsByWorkspace[raw.defaultWorkspaceId]||{},configsByWorkspace};
   }
   const root=new Proxy({}, {get(_,key){
     if(key==='then')return undefined;
     if(key==='forWorkspace')return scoped;
     if(key==='directory')return ()=>run(()=>migrateWorkspaceData(apiProvider()));
     if(key==='loadAll'||key==='load')return ()=>run(loadAll);
+    if(key==='setWorkspaceLock')return (id,locked)=>run(async()=>{
+      const raw=await migrateWorkspaceData(apiProvider());
+      z.boolean().parse(locked);
+      if(!raw.workspaces.some(w=>w.id===id))throw new Error('工作空间不存在');
+      const ids=new Set(raw.lockedWorkspaceIds||[]);
+      if(locked)ids.add(id);else ids.delete(id);
+      await apiProvider().storage.local.set({lockedWorkspaceIds:[...ids]});
+      return {saved:true};
+    });
     if(key==='reorderWorkspaces')return input=>run(async()=>{
       const ids=z.array(z.string().min(1)).parse(input),raw=await migrateWorkspaceData(apiProvider());
       if(ids.length!==raw.workspaces.length||new Set(ids).size!==ids.length||ids.some(id=>!raw.workspaces.some(w=>w.id===id)))throw new Error('工作空间列表已变化，请刷新后重试');
@@ -468,6 +481,7 @@ export function createSiteStore(apiProvider,definitions){
       const raw=await migrateWorkspaceData(apiProvider());
       if(!equal({workspaces:raw.workspaces,siteItems:raw.siteItems,siteConfigs:raw.siteConfigs,siteCredentials:raw.siteCredentials,subscriptions:raw.subscriptions},expected))throw new Error('本机配置已变化，请重新检查订阅');
       const old=raw.subscriptions?.[record.id],subscriptions={...raw.subscriptions},ids=new Set(Object.values(old?.spaces||{}).map(x=>x.workspaceId));
+      for(const id of ids)assertWorkspaceUnlocked(raw,id);
       if(remove){delete subscriptions[record.id];if(selected==='keep'){await apiProvider().storage.local.set({subscriptions});return {saved:true};}}
       const data=remove?{workspaces:[],groups:[],sites:[],itemOrder:[]}:parseTransfer(remapSubscription(selected,record));
       const workspaces=[...raw.workspaces.filter(w=>!ids.has(w.id)),...data.workspaces],siteItems=raw.siteItems.filter(i=>!ids.has(i.workspaceId)),siteConfigs={...raw.siteConfigs},siteCredentials={...raw.siteCredentials};
@@ -492,7 +506,9 @@ export function createSiteStore(apiProvider,definitions){
     if(key==='cloudSnapshot')return ()=>run(async()=>{const state=await loadAll(),raw=await apiProvider().storage.local.get(null);return makeBackup(state,raw);});
     if(key==='applyCloudSnapshot')return (backup,expected,cloudState,stop)=>run(async()=>{
       const checked=validateBackup(backup),data=parseTransfer(checked.data),state=await loadAll(),raw=await apiProvider().storage.local.get(null);
-      if(!equal(makeBackup(state,raw),expected))throw new Error('本机配置已变化，请重新同步');
+      const current=makeBackup(state,raw);
+      if(!equal(current,expected))throw new Error('本机配置已变化，请重新同步');
+      assertCloudPreservesLocks(current,checked);
       const configs={},credentials={},items=[];
       for(const w of data.workspaces){configs[w.id]={};credentials[w.id]={};}
       for(const g of data.groups)items.push({...g,type:'group'});
@@ -505,12 +521,16 @@ export function createSiteStore(apiProvider,definitions){
       for(const c of checked.credentials)credentials[c.workspaceId][c.siteId]={value:c.value,baseUrl:c.baseUrl};
       const order=new Map((data.itemOrder||[]).map((key,index)=>[key,index]));items.sort((a,b)=>(order.get(JSON.stringify([a.workspaceId,a.id]))??Infinity)-(order.get(JSON.stringify([b.workspaceId,b.id]))??Infinity));
       for(const site of state.sites){const next=data.sites.find(s=>s.workspaceId===site.workspaceId&&s.id===site.id);if(!next||next.baseUrl!==site.baseUrl||!equal(next.auth,state.configsByWorkspace[site.workspaceId][site.id].auth))await stop(site);}
-      await apiProvider().storage.local.set({workspaces:data.workspaces,defaultWorkspaceId:checked.defaultWorkspaceId,siteItems:items,siteItemsVersion:2,workspaceDataVersion:1,siteConfigs:configs,siteCredentials:credentials,uiPreferences:checked.preferences,subscriptions:checked.subscriptions,...(cloudState?{cloudSync:cloudState}:{})});
+      await apiProvider().storage.local.set({workspaces:data.workspaces,lockedWorkspaceIds:checked.lockedWorkspaceIds||[],defaultWorkspaceId:checked.defaultWorkspaceId,siteItems:items,siteItemsVersion:2,workspaceDataVersion:1,siteConfigs:configs,siteCredentials:credentials,uiPreferences:checked.preferences,subscriptions:checked.subscriptions,...(cloudState?{cloudSync:cloudState}:{})});
       return {saved:true};
     });
     if(key==='importTransfer')return (data,targetWorkspaceId,stop)=>run(async()=>{
       const state=await loadAll();
-      for(const w of parseTransfer(data).workspaces)if(subscriptionForWorkspace(state.subscriptions,targetWorkspaceId??w.id))throw new Error('订阅内容只读，请先复制为本地内容');
+      for(const w of parseTransfer(data).workspaces){
+        const id=targetWorkspaceId??w.id;
+        assertWorkspaceUnlocked(state,id);
+        if(subscriptionForWorkspace(state.subscriptions,id))throw new Error('订阅内容只读，请先复制为本地内容');
+      }
       const {next,changedAddresses,data:incoming}=mergeTransfer(state,data,targetWorkspaceId);
       const raw=await apiProvider().storage.local.get(null),credentials=structuredClone(raw.siteCredentials||{});
       for(const site of incoming.sites){const wid=targetWorkspaceId??site.workspaceId,old=state.sites.find(s=>s.id===site.id&&s.workspaceId===wid);if(old)await stop(old);if(old?.baseUrl!==site.baseUrl||next.configsByWorkspace[wid][site.id].auth?.source.type!=='fixed')delete (credentials[wid]||{})[site.id];}
@@ -524,13 +544,16 @@ export function createSiteStore(apiProvider,definitions){
       if(key==='upsert')id=args[0]?.workspaceId??id;
       if(['reorderItems','reorderGroups','reorder'].includes(key))id=args[1]??id;
       if(key==='saveWorkspace'){
-        const input=args[0],subscription=subscriptionForWorkspace(raw.subscriptions,input?.id);
+        const input=args[0];
+        assertWorkspaceUnlocked(raw,input?.id);
+        const subscription=subscriptionForWorkspace(raw.subscriptions,input?.id);
         if(subscription){const subscriptions=structuredClone(raw.subscriptions),record=subscriptions[subscription.id],sourceId=Object.keys(record.spaces).find(k=>record.spaces[k].workspaceId===input.id),mapping=record.spaces[sourceId];let name=z.string().trim().min(1).max(80).parse(input.name);if(input.clearAlias){delete mapping.alias;name=record.source.workspaces.find(w=>w.id===sourceId)?.name||name;}else mapping.alias=name;await apiProvider().storage.local.set({subscriptions,workspaces:raw.workspaces.map(w=>w.id===input.id?{...w,name}:w)});return {id:input.id,name};}
         return inner(id)[key](...args);
       }
       if(key==='setDefaultWorkspace')return inner(id)[key](...args);
       if(!raw.workspaces.some(w=>w.id===id))throw new Error('工作空间不存在，请创建或选择工作空间');
       if(key==='deleteWorkspace'){
+        assertWorkspaceUnlocked(raw,id);
         const result=await inner(id)[key](...args),subscription=subscriptionForWorkspace(raw.subscriptions,id);
         if(subscription){const subscriptions=structuredClone(raw.subscriptions),record=subscriptions[subscription.id],source=Object.keys(record.spaces).find(k=>record.spaces[k].workspaceId===id);record.scope.excludedSpaces=[...new Set([...(record.scope.excludedSpaces||[]),source])];await apiProvider().storage.local.set({subscriptions});}return result;
       }

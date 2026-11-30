@@ -59,7 +59,12 @@ chrome.runtime.onMessage.addListener((message, sender, reply) => {
     cloudSync(message.operation,message.params||{}).then(result=>reply({ok:true,result}),error=>reply({ok:false,error:error.message}));return true;
   }
   if (message.action === "manage") {
-    handleTool("manage", message.params || {}).then(
+    const params = message.params || {};
+    if (params.operation === "set_workspace_lock" && sender.url?.split(/[?#]/)[0] !== chrome.runtime.getURL("options.html")) return;
+    const result = params.operation === "set_workspace_lock"
+      ? store.setWorkspaceLock(params.workspaceId, params.locked)
+      : handleTool("manage", params);
+    result.then(
       result => reply({ ok: true, result }), error => reply({ ok: false, error: error.issues ? error.issues.slice(0, 3).map(i => i.path.join(".") + ": " + i.message).join("；") : error.message }),
     );
     return true;

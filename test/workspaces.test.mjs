@@ -46,3 +46,31 @@ test('工作空间排序通过管理入口持久保存，校验完整列表且�
     await assert.rejects(handle('manage',{operation:'reorder_workspaces',workspaceIds:ids}),/列表已变化/);
   assert.deepEqual(data.workspaces.map(w=>w.id),['sub','default','team']);
 });
+
+test('配置锁拦截管理和导入写入，仅个人备份携带锁状态', async () => {
+  const { exportTransfer, serializeTransfer } = await import('../shared/transfer.js');
+  const { validateBackup, serializeBackup } = await import('../shared/cloud-sync.js');
+  const data = {};
+  const api = {storage:{local:{
+    get:async()=>structuredClone(data),
+    set:async values=>Object.assign(data,structuredClone(values)),
+  }}};
+  const store = createSiteStore(()=>api,[]);
+  await store.load();
+  await store.setWorkspaceLock('default',true);
+  const scoped = store.forWorkspace('default');
+  assert.equal((await scoped.load()).defaultWorkspaceId,'default');
+  await assert.rejects(scoped.saveGroup({name:'New'}),/请先解锁/);
+  await assert.rejects(store.deleteWorkspace('default'),/请先解锁/);
+  const exported = serializeTransfer(exportTransfer(await store.load()));
+  assert.equal(exported.lockedWorkspaceIds,undefined);
+  await assert.rejects(store.importTransfer(exported,'default'),/请先解锁/);
+  const snapshot = await store.cloudSnapshot();
+  const backup = validateBackup(serializeBackup(snapshot));
+  assert.deepEqual(backup.lockedWorkspaceIds,['default']);
+  const {lockedWorkspaceIds,...unlocked} = backup;
+  await assert.rejects(store.applyCloudSnapshot(unlocked,snapshot),/请先解锁/);
+  await store.setWorkspaceLock('default',false);
+  await store.applyCloudSnapshot(backup,await store.cloudSnapshot());
+  assert.deepEqual((await store.load()).lockedWorkspaceIds,['default']);
+});

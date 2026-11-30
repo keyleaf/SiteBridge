@@ -637,4 +637,9 @@ export default {
   "全选内容": "Select all content",
   "ai.workspaceLocation": "Use this workspace in SiteBridge:\nWorkspace: {workspace}\n\n{coordinates}\n\nFind sites within this workspace and always include the workspaceId above in subsequent calls.",
   "ai.toolLocation": "Use this tool in SiteBridge:\nWorkspace: {workspace}\nSite: {site}\nTool: {name}\nPurpose: {description}\n\n{coordinates}\n\nRead the latest parameter definition before calling this tool as requested. Always include the workspaceId, siteId and local tool name above.",
+  "锁定配置": "Lock configuration",
+  "解锁配置": "Unlock configuration",
+  "配置已锁定": "Configuration locked",
+  "配置已解锁": "Configuration unlocked",
+  "工作空间已锁定，请先解锁": "Workspace is locked. Unlock it first",
 };

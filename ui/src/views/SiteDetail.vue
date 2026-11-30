@@ -15,7 +15,10 @@ const c = inject(Context),
   { t } = c,
   site = computed(() => c.sites.value.find((s) => s.id === c.route.value.id)),
   config = computed(() => c.configs.value[site.value?.id]),
-  locked = computed(() => !!c.subscription.value),
+  configLocked = computed(() =>
+    c.data.value.lockedWorkspaceIds.includes(c.workspaceId.value),
+  ),
+  locked = computed(() => configLocked.value || !!c.subscription.value),
   tab = ref(c.route.value.tab || "tools"),
   search = ref(""),
   selection = ref(null),
@@ -159,6 +162,7 @@ async function copyPrompt() {
     <el-alert
       class="site-auth-alert"
       v-if="
+        !configLocked &&
         !c.data.value.allowedSitesByWorkspace?.[c.workspaceId.value]?.includes(
           site.id,
         )
@@ -206,7 +210,9 @@ async function copyPrompt() {
                 v-model="basic.groupId"
                 :disabled="locked" /></el-form-item
             ><el-form-item :label="t('启用站点')"
-              ><el-switch v-model="basic.enabled" /></el-form-item
+              ><el-switch
+                v-model="basic.enabled"
+                :disabled="configLocked" /></el-form-item
             ><el-form-item :label="t('网站说明')"
               ><el-input
                 v-model="basic.guide"
@@ -215,6 +221,7 @@ async function copyPrompt() {
                 :readonly="locked" /></el-form-item></el-form
           ><el-button
             type="primary"
+            :disabled="configLocked"
             :loading="c.busy.has('save-basic')"
             @click="saveBasic"
             >{{ t("保存基本信息") }}</el-button
@@ -239,7 +246,9 @@ async function copyPrompt() {
               >＋ {{ t("手动添加工具") }}</el-button
             >
           </div>
-          <el-tag v-else>{{ t("订阅内容只读") }}</el-tag>
+          <el-tag v-else>{{
+            t(configLocked ? "配置已锁定" : "订阅内容只读")
+          }}</el-tag>
         </div>
         <div class="editor-layout">
           <el-table
@@ -253,8 +262,10 @@ async function copyPrompt() {
             ><el-table-column prop="name" :label="t('名称')" min-width="160"
               ><template #default="{ row }"
                 ><div class="tool-name-line">
-                  <strong>{{ row.name }}</strong
-                  ><ToolLocationCopy :site="site" :tool="row" />
+                  <strong>{{ row.name }}</strong><ToolLocationCopy
+                    :site="site"
+                    :tool="row"
+                  />
                 </div>
                 <p class="muted">{{ row.description }}</p></template
               ></el-table-column
@@ -314,7 +325,13 @@ async function copyPrompt() {
               class="code-input" /></el-collapse-item></el-collapse></el-tab-pane
       ><el-tab-pane :label="t('认证配置')" name="auth"
         ><AuthForm
+          v-if="!configLocked"
           :site-id="site.id"
-          :config="config" /></el-tab-pane></el-tabs></template
+          :config="config"
+        /><el-tag v-else type="warning">{{
+          t("配置已锁定")
+        }}</el-tag></el-tab-pane
+      ></el-tabs
+    ></template
   ><el-empty v-else :description="t('站点不存在或已删除')" />
 </template>

@@ -1,6 +1,6 @@
 <script setup>
 import { computed, inject } from "vue";
-import { Grid, Folder, Link } from "@element-plus/icons-vue";
+import { Grid, Folder, Link, Lock } from "@element-plus/icons-vue";
 import TextTooltip from "./TextTooltip.vue";
 import { Context } from "../core/context.js";
 import { groupChain } from "../../../shared/groups.js";
@@ -42,6 +42,16 @@ const subscriptionHref = computed(() =>
           ><el-tag size="small" type="success" :aria-label="t('AI 默认空间')"
             >AI</el-tag
           ></TextTooltip
+        ><TextTooltip
+          v-if="c.data.value.lockedWorkspaceIds.includes(c.workspaceId.value)"
+          :content="t('配置已锁定')"
+        >
+          <el-icon
+            class="workspace-lock-icon"
+            role="img"
+            :aria-label="t('配置已锁定')"
+            ><Lock
+          /></el-icon> </TextTooltip
         ><a
           v-if="c.subscription.value"
           class="subscription-link"

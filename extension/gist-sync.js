@@ -1,7 +1,7 @@
 import {readConfigFile} from '../shared/config-file.js';
 import {createSubscriptions} from './subscriptions.js';
 import {createGitHubOAuth} from './github-oauth.js';
-import { BACKUP_FILE, SHARE_FILE, validateBackup, mergeBackups, equal, serializeBackup, readBackupMetadata, restoreBackup } from '../shared/cloud-sync.js';
+import { assertCloudPreservesLocks, BACKUP_FILE, SHARE_FILE, validateBackup, mergeBackups, equal, serializeBackup, readBackupMetadata, restoreBackup } from '../shared/cloud-sync.js';
 import { parseTransfer, parseTransferFile, serializeTransfer, serializeTransferFile } from '../shared/transfer.js';
 const BACKUP_DESCRIPTION='SiteBridge personal backup';
 const API='https://api.github.com',MAX=32*1024*1024,MAX_FILE=8*1024*1024;
@@ -156,6 +156,7 @@ export function createCloudSync(api,store,{fetcher=fetch,stop=async()=>{}}={}) {
       if(mode==='local'||!plan.remote)backup=plan.local;
       else if(mode==='remote')backup=plan.remote;
       else {const result=mergeBackups(plan.base,plan.local,plan.remote,p.choices||{});if(result.conflicts.length)throw new Error('请处理全部冲突');backup=result.backup;}
+      assertCloudPreservesLocks(validateBackup(plan.local),validateBackup(backup));
       let remote={id:state.gistId,version:plan.remoteVersion};
       if(plan.remote){const latest=await client(state).read(state.gistId,BACKUP_FILE);if(latest.version!==plan.remoteVersion)throw new Error('云端已被其他设备更新，请重新同步');}
       if(!plan.remote){

@@ -637,4 +637,9 @@ export default {
   "全选内容": "全选内容",
   "ai.workspaceLocation": "请使用 SiteBridge 中的这个工作空间：\n工作空间：{workspace}\n\n{coordinates}\n\n请在此空间内检索站点，后续调用始终携带以上 workspaceId。",
   "ai.toolLocation": "请使用 SiteBridge 中的这个工具：\n工作空间：{workspace}\n站点：{site}\n工具：{name}\n用途：{description}\n\n{coordinates}\n\n请先读取该工具的最新参数定义，再按我的要求调用；后续调用请始终携带以上 workspaceId、siteId 和工具本地名称 name。",
+  "锁定配置": "锁定配置",
+  "解锁配置": "解锁配置",
+  "配置已锁定": "配置已锁定",
+  "配置已解锁": "配置已解锁",
+  "工作空间已锁定，请先解锁": "工作空间已锁定，请先解锁",
 };

@@ -26,6 +26,7 @@ export function createContext(api = globalThis.chrome) {
       siteItems: [],
       configsByWorkspace: {},
       subscriptions: {},
+      lockedWorkspaceIds: [],
       allowedSitesByWorkspace: {},
     }),
     workspaceId = ref(route.value.workspaceId || ""),
@@ -145,6 +146,7 @@ export function createContext(api = globalThis.chrome) {
       "workspaces",
       "defaultWorkspaceId",
       "subscriptions",
+      "lockedWorkspaceIds",
     ]);
     if (!Array.isArray(raw.workspaces)) return;
     data.value = {
@@ -152,6 +154,7 @@ export function createContext(api = globalThis.chrome) {
       workspaces: raw.workspaces,
       defaultWorkspaceId: raw.defaultWorkspaceId || "",
       subscriptions: raw.subscriptions || {},
+      lockedWorkspaceIds: raw.lockedWorkspaceIds || [],
     };
     if (!raw.workspaces.some((w) => w.id === workspaceId.value))
       workspaceId.value = raw.defaultWorkspaceId || "";
@@ -235,9 +238,12 @@ export function createContext(api = globalThis.chrome) {
       void run("status", refreshStatus);
     if (
       area === "local" &&
-      ["workspaces", "defaultWorkspaceId", "subscriptions"].some((key) =>
-        Object.hasOwn(changes, key),
-      )
+      [
+        "workspaces",
+        "defaultWorkspaceId",
+        "subscriptions",
+        "lockedWorkspaceIds",
+      ].some((key) => Object.hasOwn(changes, key))
     ) {
       dataRevision++;
       void run("directory-refresh", async () => {

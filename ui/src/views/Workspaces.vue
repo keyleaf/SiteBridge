@@ -3,7 +3,7 @@ import { createCardDragPreview } from "../core/card-drag-preview.js";
 import TextTooltip from "../components/TextTooltip.vue";
 import { inject, ref, reactive, computed, onUnmounted } from "vue";
 import { ElMessage } from "element-plus";
-import { Grid, MoreFilled, CopyDocument } from "@element-plus/icons-vue";
+import { Grid, MoreFilled, CopyDocument, Lock } from "@element-plus/icons-vue";
 import { Context } from "../core/context.js";
 import { subscriptionForWorkspace } from "../../../shared/subscriptions.js";
 import TransferDialog from "../components/TransferDialog.vue";
@@ -132,7 +132,14 @@ async function confirmDelete() {
   removing.value = false;
   await c.refresh();
 }
+const isLocked = (id) => data.value.lockedWorkspaceIds.includes(id);
 async function action(command, space) {
+  if (command === "lock") {
+    const locked = !isLocked(space.id);
+    await c.manage("set_workspace_lock", { workspaceId: space.id, locked });
+    await c.refresh();
+    ElMessage.success(t(locked ? "配置已锁定" : "配置已解锁"));
+  }
   if (command === "rename") open(space);
   if (command === "delete") remove(space);
   if (command === "default") {
@@ -212,6 +219,18 @@ async function action(command, space) {
           >
         </div>
         <div class="card-actions">
+          <TextTooltip
+            v-if="isLocked(space.id)"
+            :content="t('配置已锁定')"
+            :disabled="!!drag"
+          >
+            <el-icon
+              class="workspace-lock-icon"
+              role="img"
+              :aria-label="t('配置已锁定')"
+              ><Lock
+            /></el-icon>
+          </TextTooltip>
           <TextTooltip :content="t('复制 AI 定位信息')">
             <el-button
               text
@@ -235,19 +254,26 @@ async function action(command, space) {
               :aria-label="t('更多操作')"
             /><template #dropdown
               ><el-dropdown-menu
-                ><el-dropdown-item command="rename">{{
-                  t("重命名")
-                }}</el-dropdown-item
+                ><el-dropdown-item
+                  command="rename"
+                  :disabled="isLocked(space.id)"
+                  >{{ t("重命名") }}</el-dropdown-item
                 ><el-dropdown-item
                   command="default"
                   :disabled="space.id === data.defaultWorkspaceId"
                   >{{ t("设为 AI 默认空间") }}</el-dropdown-item
+                ><el-dropdown-item command="lock">{{
+                  t(isLocked(space.id) ? "解锁配置" : "锁定配置")
+                }}</el-dropdown-item
                 ><el-dropdown-item command="export">{{
                   t("导出")
                 }}</el-dropdown-item
-                ><el-dropdown-item command="delete" divided>{{
-                  t("删除")
-                }}</el-dropdown-item></el-dropdown-menu
+                ><el-dropdown-item
+                  command="delete"
+                  :disabled="isLocked(space.id)"
+                  divided
+                  >{{ t("删除") }}</el-dropdown-item
+                ></el-dropdown-menu
               ></template
             ></el-dropdown
           >
