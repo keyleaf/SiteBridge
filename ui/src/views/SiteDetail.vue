@@ -1,4 +1,5 @@
 <script setup>
+import ToolLocationCopy from "../components/ToolLocationCopy.vue";
 import { inject, computed, ref, reactive, watch } from "vue";
 import { ElMessage } from "element-plus";
 import { Context } from "../core/context.js";
@@ -251,7 +252,10 @@ async function copyPrompt() {
             @row-click="(tool) => c.run('select-tool', () => selectTool(tool))"
             ><el-table-column prop="name" :label="t('名称')" min-width="160"
               ><template #default="{ row }"
-                ><strong>{{ row.name }}</strong>
+                ><div class="tool-name-line">
+                  <strong>{{ row.name }}</strong
+                  ><ToolLocationCopy :site="site" :tool="row" />
+                </div>
                 <p class="muted">{{ row.description }}</p></template
               ></el-table-column
             ><el-table-column prop="notes" :label="t('备注')" /><el-table-column

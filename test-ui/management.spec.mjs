@@ -1310,3 +1310,77 @@ test("workspace cards reorder before and after, persist and update the switcher"
     .toEqual(["default", "team"]);
   expect(h.errors).toEqual([]);
 });
+
+test("tool coordinate copy works in both lists without navigating or changing selection", async ({
+  page,
+}) => {
+  await page.addInitScript(() =>
+    Object.defineProperty(navigator, "clipboard", {
+      configurable: true,
+      value: {
+        writeText: async (text) => {
+          window.__copiedText = text;
+        },
+      },
+    }),
+  );
+  const h = await setup(page);
+  await h.store.upsert({
+    id: "s",
+    name: "Team Nacos",
+    baseUrl: "https://team.test/nacos",
+    workspaceId: "team",
+    enabled: false,
+    allowWrite: false,
+  });
+  await h.store.forWorkspace("team").saveTool("s", 1, undefined, {
+    name: "team_status",
+    description: "查询团队状态",
+    inputSchema: { type: "object", properties: {} },
+    request: { method: "GET", path: "/status" },
+    response: { format: "json" },
+    enabled: true,
+  });
+  await page.goto("/options.html#tools?workspaceId=team");
+  await page.reload();
+  const url = page.url();
+  await page
+    .getByRole("button", { name: "复制 AI 定位信息", exact: true })
+    .click();
+  await expect
+    .poll(() => page.evaluate(() => window.__copiedText))
+    .toContain('"workspaceId": "team"');
+  const copied = await page.evaluate(() => window.__copiedText);
+  expect(copied).toContain('"siteId": "s"');
+  expect(copied).toContain('"name": "team_status"');
+  expect(copied).toContain("工作空间：团队环境");
+  expect(copied).toContain("站点：Team Nacos");
+  expect(copied).toContain("用途：查询团队状态");
+  expect(copied).toContain("最新参数定义");
+  expect(copied).not.toContain("execution");
+  expect(page.url()).toBe(url);
+  await page.getByText("team_status", { exact: true }).click();
+  await expect(page.locator("main h1")).toHaveText("Team Nacos");
+  const empty = page.getByText("选择一个工具，查看或编辑定义。", {
+    exact: true,
+  });
+  await expect(empty).toBeVisible();
+  const detailUrl = page.url();
+  await page
+    .getByRole("button", { name: "复制 AI 定位信息", exact: true })
+    .click();
+  await expect(empty).toBeVisible();
+  expect(page.url()).toBe(detailUrl);
+  await page.getByText("team_status", { exact: true }).click();
+  await expect(
+    page.getByRole("heading", { name: "team_status", exact: true }),
+  ).toBeVisible();
+  await page
+    .getByRole("button", { name: "复制 AI 定位信息", exact: true })
+    .click();
+  await expect(
+    page.getByRole("heading", { name: "team_status", exact: true }),
+  ).toBeVisible();
+  expect(await page.evaluate(() => window.__copiedText)).toBe(copied);
+  expect(h.errors).toEqual([]);
+});

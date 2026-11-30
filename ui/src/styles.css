@@ -870,3 +870,19 @@ h3 {
   grid-template-columns: 1fr;
   grid-template-rows: repeat(2, minmax(0, 1fr));
 }
+
+.tool-name-line {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.tool-name-line > strong {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.tool-location-copy {
+  flex-shrink: 0;
+  width: 28px;
+  height: 28px;
+  padding: 4px;
+}

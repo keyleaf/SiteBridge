@@ -1,4 +1,5 @@
 <script setup>
+import ToolLocationCopy from "../components/ToolLocationCopy.vue";
 import { computed, inject, ref } from "vue";
 import { Context } from "../core/context.js";
 import { builtinCatalog } from "../../../shared/builtin-system.js";
@@ -46,7 +47,14 @@ const rows = computed(() => {
       "
       ><el-table-column :label="t('名称')" min-width="190"
         ><template #default="{ row }"
-          ><strong>{{ row.tool.name }}</strong>
+          ><div class="tool-name-line">
+            <strong>{{ row.tool.name }}</strong
+            ><ToolLocationCopy
+              v-if="!builtin"
+              :site="row.site"
+              :tool="row.tool"
+            />
+          </div>
           <p class="muted">{{ row.tool.description }}</p></template
         ></el-table-column
       ><el-table-column :label="t('备注')" prop="notes" /><el-table-column
