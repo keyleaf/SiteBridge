@@ -18,7 +18,7 @@ test("目标页面加载后请求授权，确认后只启用对应的待授权�
       addHostAccessRequest: async request => requested.push(request),
       onAdded,
     },
-    tabs: { create: async () => ({ id: 42 }), get: async () => ({ status: "loading" }), onUpdated, onRemoved },
+    tabs: { query: async () => [], create: async () => ({ id: 42 }), get: async () => ({ status: "loading" }), onUpdated, onRemoved },
   };
   const auth = createHostAuthorization(api, { enablePending: async (...args) => enabled.push(args) });
   auth.register();
@@ -44,7 +44,7 @@ function harness({ allowed = false, fail = false, support = true, grantOnCreate 
     runtime: { getURL: path => "chrome-extension://fixture/" + path },
     storage: { session: { get: async key => ({ [key]: structuredClone(data[key]) }), set: async value => Object.assign(data, structuredClone(value)) } },
     permissions: { contains: async () => allowed, onAdded },
-    tabs: { create: async input => { opened.push(input.url); if (grantOnCreate) { allowed = true; onAdded.emit({}); } return { id: 42 }; },
+    tabs: { query: async () => [], create: async input => { opened.push(input.url); if (grantOnCreate) { allowed = true; onAdded.emit({}); } return { id: 42 }; },
       get: async () => ({ status: "loading" }), onUpdated, onRemoved },
   };
   if (support) api.permissions.addHostAccessRequest = async request => { requested.push(request); if (fail) throw new Error("请求失败"); };
@@ -73,4 +73,45 @@ test("授权请求失败只打开一次备用页，并发加载和刷新不重�
   assert.deepEqual(h.opened, [target.baseUrl, "chrome-extension://fixture/options.html#site/site-a/basic"]);
   assert.deepEqual(h.data.pendingHostAuthorization, {}); assert.deepEqual(h.enabled, []);
   h.grant(); await settle(); assert.deepEqual(h.enabled, []);
+});
+
+test('授权复用已加载页面，跨空间重复添加不新开页签，授权后分别启用', async () => {
+  const session={},opened=[],updated=[],requested=[],enabled=[];
+  let allowed=false;
+  const tabs=[{id:7,url:'https://example.test/app/job/demo',active:false,status:'complete'}];
+  const onUpdated=event(),onRemoved=event(),onAdded=event();
+  const api={runtime:{getURL:path=>'chrome-extension://fixture/'+path},
+    storage:{session:{get:async()=>structuredClone(session),set:async value=>Object.assign(session,structuredClone(value))}},
+    permissions:{contains:async()=>allowed,addHostAccessRequest:async value=>requested.push(value),onAdded},
+    tabs:{query:async()=>structuredClone(tabs),get:async()=>structuredClone(tabs[0]),
+      create:async value=>{opened.push(value);throw new Error('不应新建');},
+      update:async(id,value)=>{updated.push({id,...value});Object.assign(tabs[0],value);return tabs[0];},onUpdated,onRemoved}};
+  const auth=createHostAuthorization(api,{forWorkspace:wid=>({enablePending:async(id,url)=>enabled.push({wid,id,url})})});
+  auth.register();await settle();
+  const one={id:'jenkins',workspaceId:'one',baseUrl:'https://example.test/app'},two={...one,workspaceId:'two'};
+  assert.deepEqual(await Promise.all([auth.start(one),auth.start(two)]),[7,7]);
+  await auth.start(two);
+  assert.deepEqual(opened,[]);
+  assert.deepEqual(updated,[{id:7,active:true}]);
+  assert.deepEqual(requested,[{tabId:7,pattern:'https://example.test/*'}]);
+  assert.equal(session.pendingHostAuthorization[7].length,2);
+  assert.equal(tabs[0].url,'https://example.test/app/job/demo');
+  allowed=true;onAdded.emit({});await settle();await settle();
+  assert.deepEqual(enabled.map(item=>item.wid).sort(),['one','two']);
+  assert.deepEqual(session.pendingHostAuthorization,{});
+});
+
+test('无匹配页面的并发授权只创建一个页签，加载完成后申请权限', async () => {
+  const session={},tabs=[],opened=[],requested=[];
+  const onUpdated=event(),onRemoved=event(),onAdded=event();
+  const api={storage:{session:{get:async()=>structuredClone(session),set:async value=>Object.assign(session,structuredClone(value))}},
+    permissions:{contains:async()=>false,addHostAccessRequest:async value=>requested.push(value),onAdded},
+    tabs:{query:async()=>structuredClone(tabs),get:async()=>structuredClone(tabs[0]),
+      create:async value=>{opened.push(value);const tab={id:9,pendingUrl:value.url,active:true,status:'loading'};tabs.push(tab);return tab;},onUpdated,onRemoved}};
+  const auth=createHostAuthorization(api,{});auth.register();await settle();
+  await Promise.all([auth.start({...target,workspaceId:'one'}),auth.start({...target,workspaceId:'two'})]);
+  assert.equal(opened.length,1);assert.deepEqual(requested,[]);
+  onUpdated.emit(9,{status:'complete'},{...tabs[0],status:'complete'});await settle();
+  assert.deepEqual(requested,[{tabId:9,pattern:'https://example.test/*'}]);
+  assert.equal(session.pendingHostAuthorization[9].length,2);
 });

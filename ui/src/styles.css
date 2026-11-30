@@ -852,3 +852,21 @@ h3 {
     height: 42vh;
   }
 }
+
+.workspace-statistics {
+  display: flex;
+  gap: 14px;
+  flex-wrap: wrap;
+}
+.directory-card .card-meta .subscription-link {
+  min-width: 0;
+  max-width: 100%;
+}
+
+.workspace-drop-zones {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.workspace-drop-zones.drop-zones-vertical {
+  grid-template-columns: 1fr;
+  grid-template-rows: repeat(2, minmax(0, 1fr));
+}

@@ -635,4 +635,5 @@ export default {
   "本机分享记录已移除": "Local share record removed",
   "全选": "Select all",
   "全选内容": "Select all content",
+  "ai.workspaceLocation": "Use this workspace in SiteBridge:\nWorkspace: {workspace}\n\n{coordinates}\n\nFind sites within this workspace and always include the workspaceId above in subsequent calls.",
 };

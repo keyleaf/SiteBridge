@@ -635,4 +635,5 @@ export default {
   "本机分享记录已移除": "本机分享记录已移除",
   "全选": "全选",
   "全选内容": "全选内容",
+  "ai.workspaceLocation": "请使用 SiteBridge 中的这个工作空间：\n工作空间：{workspace}\n\n{coordinates}\n\n请在此空间内检索站点，后续调用始终携带以上 workspaceId。",
 };

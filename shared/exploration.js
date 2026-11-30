@@ -1,5 +1,5 @@
 import { hookToolGuidance, hookSchemaJSON } from "./hooks.js";
-import { certificateFailureGuidance, taskToolGuidance } from "./analysis-guidance.js";
+import { certificateFailureGuidance, taskToolGuidance, toolModeGuidance } from "./analysis-guidance.js";
 import {BridgeError} from "./errors.js";
 import { z } from "zod";
 import { authSchema } from "./auth.js";
@@ -78,7 +78,7 @@ export const explorationTools = [
     annotations: { ...readOnly, readOnlyHint: false },
   },
 ];
-for (const tool of explorationTools) if (["analyze_site","save_site_tools","update_site_tool"].includes(tool.name)) tool.description += hookToolGuidance;
+for (const tool of explorationTools) if (["analyze_site","save_site_tools","update_site_tool"].includes(tool.name)) tool.description += toolModeGuidance + hookToolGuidance;
 const validators = new Map(explorationTools.map(tool => [tool.name, z.fromJSONSchema(tool.inputSchema)]));
 export function parseExploration(name, args) {
   const validator = validators.get(name);

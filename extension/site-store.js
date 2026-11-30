@@ -458,6 +458,12 @@ export function createSiteStore(apiProvider,definitions){
     if(key==='forWorkspace')return scoped;
     if(key==='directory')return ()=>run(()=>migrateWorkspaceData(apiProvider()));
     if(key==='loadAll'||key==='load')return ()=>run(loadAll);
+    if(key==='reorderWorkspaces')return input=>run(async()=>{
+      const ids=z.array(z.string().min(1)).parse(input),raw=await migrateWorkspaceData(apiProvider());
+      if(ids.length!==raw.workspaces.length||new Set(ids).size!==ids.length||ids.some(id=>!raw.workspaces.some(w=>w.id===id)))throw new Error('工作空间列表已变化，请刷新后重试');
+      await apiProvider().storage.local.set({workspaces:ids.map(id=>raw.workspaces.find(w=>w.id===id))});
+      return {saved:true};
+    });
     if(key==='applySubscription')return (record,selected,expected,stop,remove=false)=>run(async()=>{
       const raw=await migrateWorkspaceData(apiProvider());
       if(!equal({workspaces:raw.workspaces,siteItems:raw.siteItems,siteConfigs:raw.siteConfigs,siteCredentials:raw.siteCredentials,subscriptions:raw.subscriptions},expected))throw new Error('本机配置已变化，请重新检查订阅');

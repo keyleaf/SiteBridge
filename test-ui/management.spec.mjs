@@ -1205,3 +1205,108 @@ test("workspace divider stays fixed for Chinese and English names with and witho
   expect(await metrics()).toEqual(before);
   expect(h.errors).toEqual([]);
 });
+
+test("workspace cards share site card navigation and copy interactions", async ({
+  page,
+}) => {
+  await page.addInitScript(() =>
+    Object.defineProperty(navigator, "clipboard", {
+      configurable: true,
+      value: {
+        writeText: async (text) => {
+          window.__copiedText = text;
+        },
+      },
+    }),
+  );
+  const h = await setup(page);
+  await page.getByRole("menuitem", { name: "工作空间", exact: true }).click();
+  const card = page.locator(".directory-card").filter({
+    has: page.getByRole("heading", { name: "默认工作空间", exact: true }),
+  });
+  await expect(card.locator(".workspace-statistics")).toContainText("1 站点");
+  await expect(card.locator(".workspace-statistics")).toContainText("1 分组");
+  await expect(card.locator(".workspace-statistics")).toContainText("1 工具");
+  const url = page.url();
+  await card
+    .getByRole("button", { name: "复制 AI 定位信息", exact: true })
+    .click();
+  await expect
+    .poll(() => page.evaluate(() => window.__copiedText))
+    .toContain('"workspaceId": "default"');
+  expect(page.url()).toBe(url);
+  await card.getByRole("button", { name: "更多操作", exact: true }).click();
+  await expect(
+    page.getByRole("menuitem", { name: "设为 AI 默认空间", exact: true }),
+  ).toHaveClass(/is-disabled/);
+  expect(page.url()).toBe(url);
+  await page.keyboard.press("Escape");
+  await card.click({ position: { x: 20, y: 130 } });
+  await expect(page.locator("main h1")).toHaveText("站点管理");
+  await page.getByRole("menuitem", { name: "工作空间", exact: true }).click();
+  const team = page.locator(".directory-card").filter({
+    has: page.getByRole("heading", { name: "团队环境", exact: true }),
+  });
+  await team.focus();
+  await page.keyboard.press("Enter");
+  await expect(page.locator("main h1")).toHaveText("站点管理");
+  expect(page.url()).toContain("workspaceId=team");
+  expect(h.data.defaultWorkspaceId).toBe("default");
+  expect(h.errors).toEqual([]);
+});
+
+test("workspace cards reorder before and after, persist and update the switcher", async ({
+  page,
+}) => {
+  const h = await setup(page);
+  await page.getByRole("menuitem", { name: "工作空间", exact: true }).click();
+  const cards = page.locator(".directory-card");
+  const source = cards.filter({
+    has: page.getByRole("heading", { name: "团队环境", exact: true }),
+  });
+  const target = cards.filter({
+    has: page.getByRole("heading", { name: "默认工作空间", exact: true }),
+  });
+  let dt = await page.evaluateHandle(() => new DataTransfer());
+  await source.dispatchEvent("dragstart", { dataTransfer: dt });
+  const rect = await target.boundingBox();
+  await target.dispatchEvent("dragover", {
+    dataTransfer: dt,
+    clientX: rect.x + 8,
+    clientY: rect.y + 30,
+  });
+  await expect(target.locator(".drop-zone")).toHaveCount(2);
+  await expect(target.locator(".drop-zone.is-active")).toContainText(
+    "排在前面",
+  );
+  await target.dispatchEvent("drop", { dataTransfer: dt });
+  await expect
+    .poll(() => h.data.workspaces.map((w) => w.id))
+    .toEqual(["team", "default"]);
+  await expect(cards.first()).toHaveAttribute("aria-label", "团队环境");
+  await expect(page.locator(".card-drag-preview")).toHaveCount(0);
+  await page.locator(".space-trigger").click();
+  await expect(
+    page.locator(".el-dropdown-menu:visible .el-dropdown-menu__item").first(),
+  ).toContainText("团队环境");
+  await page.keyboard.press("Escape");
+  expect(h.data.defaultWorkspaceId).toBe("default");
+  await page.reload();
+  await expect(cards.first()).toHaveAttribute("aria-label", "团队环境");
+  dt = await page.evaluateHandle(() => new DataTransfer());
+  await source.dispatchEvent("dragstart", { dataTransfer: dt });
+  const r = await target.boundingBox();
+  await target.dispatchEvent("dragover", {
+    dataTransfer: dt,
+    clientX: r.x + r.width - 8,
+    clientY: r.y + 30,
+  });
+  await expect(target.locator(".drop-zone.is-active")).toContainText(
+    "排在后面",
+  );
+  await target.dispatchEvent("drop", { dataTransfer: dt });
+  await expect
+    .poll(() => h.data.workspaces.map((w) => w.id))
+    .toEqual(["default", "team"]);
+  expect(h.errors).toEqual([]);
+});

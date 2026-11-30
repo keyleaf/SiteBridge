@@ -29,3 +29,20 @@ test("旧站点归入默认空间，跨空间同地址独立，删除末个空�
   assert.deepEqual((await store.load()).workspaces,[]);
   assert.equal((await search({})).nextAction,"请先创建工作空间");
 });
+
+test('工作空间排序通过管理入口持久保存，校验完整列表且保留隔离与 AI 默认', async t => {
+  const data={workspaces:[{id:'default',name:'默认'},{id:'team',name:'团队'},{id:'sub',name:'订阅'}],defaultWorkspaceId:'team',siteItems:[]};
+  const api={storage:{local:{get:async()=>structuredClone(data),set:async values=>Object.assign(data,structuredClone(values))}},permissions:{contains:async()=>true}};
+  globalThis.chrome=api;t.after(()=>{delete globalThis.chrome;});
+  const store=createSiteStore(()=>api,[]),handle=createToolHandler([],undefined,undefined,store);
+  await store.load();
+  const initial=structuredClone(data);
+  await handle('manage',{operation:'reorder_workspaces',workspaceIds:['sub','default','team']});
+  assert.deepEqual((await store.directory()).workspaces.map(w=>w.id),['sub','default','team']);
+  assert.equal(data.defaultWorkspaceId,'team');
+  assert.deepEqual(data.siteItems,initial.siteItems);
+  assert.deepEqual(data.siteConfigs,initial.siteConfigs);
+  for(const ids of [['sub','sub','team'],['default','team'],['sub','default','unknown']])
+    await assert.rejects(handle('manage',{operation:'reorder_workspaces',workspaceIds:ids}),/列表已变化/);
+  assert.deepEqual(data.workspaces.map(w=>w.id),['sub','default','team']);
+});

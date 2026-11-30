@@ -1,8 +1,9 @@
 <script setup>
+import { createCardDragPreview } from "../core/card-drag-preview.js";
 import TextTooltip from "../components/TextTooltip.vue";
-import { inject, ref, reactive, computed } from "vue";
+import { inject, ref, reactive, computed, onUnmounted } from "vue";
 import { ElMessage } from "element-plus";
-import { Grid, MoreFilled } from "@element-plus/icons-vue";
+import { Grid, MoreFilled, CopyDocument } from "@element-plus/icons-vue";
 import { Context } from "../core/context.js";
 import { subscriptionForWorkspace } from "../../../shared/subscriptions.js";
 import TransferDialog from "../components/TransferDialog.vue";
@@ -17,6 +18,90 @@ const c = inject(Context),
 const subscription = computed(() =>
   subscriptionForWorkspace(data.value.subscriptions, draft.id),
 );
+const drag = ref(null),
+  drop = reactive({ id: "", side: "", vertical: false });
+let clearDragPreview = () => {};
+function endDrag() {
+  drag.value = null;
+  drop.id = "";
+  clearDragPreview();
+}
+onUnmounted(endDrag);
+function start(event, space) {
+  if (
+    c.busy.has("reorder-spaces") ||
+    event.target.closest("button,a,input,.el-dropdown")
+  ) {
+    event.preventDefault();
+    return;
+  }
+  drag.value = space;
+  event.dataTransfer.setData("text/plain", space.id);
+  event.dataTransfer.effectAllowed = "move";
+  clearDragPreview();
+  clearDragPreview = createCardDragPreview(event, space.name);
+}
+function over(event, space) {
+  if (!drag.value || drag.value.id === space.id) {
+    drop.id = "";
+    return;
+  }
+  event.preventDefault();
+  event.dataTransfer.dropEffect = "move";
+  const rect = event.currentTarget.getBoundingClientRect();
+  drop.vertical =
+    getComputedStyle(
+      event.currentTarget.parentElement,
+    ).gridTemplateColumns.split(" ").length === 1;
+  const ratio = drop.vertical
+    ? (event.clientY - rect.top) / rect.height
+    : (event.clientX - rect.left) / rect.width;
+  drop.id = space.id;
+  drop.side = ratio < 0.5 ? "before" : "after";
+}
+async function dropped(event, space) {
+  event.preventDefault();
+  const source = drag.value,
+    side = drop.side;
+  endDrag();
+  if (!source || source.id === space.id || !side) return;
+  await c.run("reorder-spaces", async () => {
+    const ids = data.value.workspaces
+      .map((w) => w.id)
+      .filter((id) => id !== source.id);
+    const index = ids.indexOf(space.id);
+    if (index < 0) return;
+    ids.splice(index + (side === "after" ? 1 : 0), 0, source.id);
+    await c.manage("reorder_workspaces", { workspaceIds: ids });
+    await c.refresh();
+    ElMessage.success(t("已保存"));
+  });
+}
+function openCard(event, space) {
+  if (event.target.closest("button,a,input,.el-dropdown")) return;
+  void c.run("navigation", () => c.go("sites", "", "tools", space.id));
+}
+function stats(space) {
+  const items = data.value.siteItems.filter(
+    (item) => item.workspaceId === space.id,
+  );
+  return {
+    sites: items.filter((item) => item.type === "site").length,
+    groups: items.filter((item) => item.type === "group").length,
+    tools: Object.values(
+      data.value.configsByWorkspace?.[space.id] || {},
+    ).reduce((sum, config) => sum + (config.tools?.length || 0), 0),
+  };
+}
+async function copyLocation(space) {
+  await navigator.clipboard.writeText(
+    t("ai.workspaceLocation", {
+      workspace: space.name,
+      coordinates: JSON.stringify({ workspaceId: space.id }, null, 2),
+    }),
+  );
+  ElMessage.success(t("已复制 AI 定位信息"));
+}
 function open(space) {
   Object.assign(draft, { id: space?.id || "", name: space?.name || "" });
   edit.value = true;
@@ -77,61 +162,149 @@ async function action(command, space) {
       :key="space.id"
       shadow="never"
       class="directory-card"
-      ><div class="card-top">
-        <div
-          class="card-title"
-          @click="
-            c.run('navigation', () => c.go('sites', '', 'tools', space.id))
-          "
+      :class="{
+        'drop-target': drop.id === space.id,
+        'drag-source': drag?.id === space.id,
+      }"
+      :draggable="!c.busy.has('reorder-spaces')"
+      @dragstart="(event) => start(event, space)"
+      @dragover="(event) => over(event, space)"
+      @dragleave="
+        (event) => {
+          if (!event.currentTarget.contains(event.relatedTarget)) drop.id = '';
+        }
+      "
+      @drop.stop="(event) => dropped(event, space)"
+      @dragend="endDrag"
+      tabindex="0"
+      role="link"
+      :aria-label="space.name"
+      @click="(event) => openCard(event, space)"
+      @keydown.enter.self.prevent="(event) => openCard(event, space)"
+      @keydown.space.self.prevent="(event) => openCard(event, space)"
+    >
+      <span class="card-corner" />
+      <div
+        v-if="drop.id === space.id"
+        class="drop-zones workspace-drop-zones"
+        :class="{ 'drop-zones-vertical': drop.vertical }"
+        aria-hidden="true"
+      >
+        <span
+          v-for="side in ['before', 'after']"
+          :key="side"
+          class="drop-zone"
+          :class="{ 'is-active': drop.side === side }"
         >
-          <el-icon><Grid /></el-icon>
-          <TextTooltip :content="space.name"
+          <span v-if="drop.side === side" class="drop-label">{{
+            t(side === "before" ? "排在前面" : "排在后面")
+          }}</span>
+          <span v-if="drop.side === side" class="drop-zone-emoji">{{
+            side === "before" ? "👈" : "👉"
+          }}</span>
+        </span>
+      </div>
+      <div class="card-top">
+        <div class="card-title">
+          <el-icon size="22"><Grid /></el-icon>
+          <TextTooltip :content="space.name" :disabled="!!drag"
             ><h3>{{ space.name }}</h3></TextTooltip
           >
         </div>
-        <el-dropdown
-          trigger="click"
-          @command="
-            (command) => c.run('space-action', () => action(command, space))
-          "
-          ><el-button
-            text
-            class="more-button"
-            :icon="MoreFilled"
-            :aria-label="t('更多操作')"
-          /><template #dropdown
-            ><el-dropdown-menu
-              ><el-dropdown-item command="rename">{{
-                t("重命名")
-              }}</el-dropdown-item
-              ><el-dropdown-item command="default">{{
-                t("设为 AI 默认空间")
-              }}</el-dropdown-item
-              ><el-dropdown-item command="export">{{
-                t("导出")
-              }}</el-dropdown-item
-              ><el-dropdown-item command="delete" divided>{{
-                t("删除")
-              }}</el-dropdown-item></el-dropdown-menu
-            ></template
-          ></el-dropdown
-        >
+        <div class="card-actions">
+          <TextTooltip :content="t('复制 AI 定位信息')">
+            <el-button
+              text
+              :icon="CopyDocument"
+              :aria-label="t('复制 AI 定位信息')"
+              :loading="c.busy.has('copy-space:' + space.id)"
+              @click.stop="
+                c.run('copy-space:' + space.id, () => copyLocation(space))
+              "
+            />
+          </TextTooltip>
+          <el-dropdown
+            trigger="click"
+            @command="
+              (command) => c.run('space-action', () => action(command, space))
+            "
+            ><el-button
+              text
+              class="more-button"
+              :icon="MoreFilled"
+              :aria-label="t('更多操作')"
+            /><template #dropdown
+              ><el-dropdown-menu
+                ><el-dropdown-item command="rename">{{
+                  t("重命名")
+                }}</el-dropdown-item
+                ><el-dropdown-item
+                  command="default"
+                  :disabled="space.id === data.defaultWorkspaceId"
+                  >{{ t("设为 AI 默认空间") }}</el-dropdown-item
+                ><el-dropdown-item command="export">{{
+                  t("导出")
+                }}</el-dropdown-item
+                ><el-dropdown-item command="delete" divided>{{
+                  t("删除")
+                }}</el-dropdown-item></el-dropdown-menu
+              ></template
+            ></el-dropdown
+          >
+        </div>
       </div>
-      <p class="muted">
-        {{ data.sites.filter((s) => s.workspaceId === space.id).length }}
-        {{ t("站点") }}
+      <p class="muted workspace-statistics">
+        <span>{{ stats(space).sites }} {{ t("站点") }}</span>
+        <span>{{ stats(space).groups }} {{ t("分组") }}</span>
+        <span>{{ stats(space).tools }} {{ t("工具") }}</span>
       </p>
       <div class="card-meta">
-        <el-tag v-if="space.id === data.defaultWorkspaceId">{{
-          t("AI 默认空间")
-        }}</el-tag><el-tag
-          v-if="subscriptionForWorkspace(data.subscriptions, space.id)"
-          type="info"
-          >{{ t("订阅") }} ·
-          {{
-            subscriptionForWorkspace(data.subscriptions, space.id).name
-          }}</el-tag
+        <TextTooltip
+          v-if="space.id === data.defaultWorkspaceId"
+          :content="t('AI 默认空间')"
         >
+          <el-tag size="small" type="success" :aria-label="t('AI 默认空间')"
+            >AI</el-tag
+          >
+        </TextTooltip>
+        <TextTooltip
+          v-if="subscriptionForWorkspace(data.subscriptions, space.id)"
+          :content="subscriptionForWorkspace(data.subscriptions, space.id).name"
+        >
+          <a
+            class="subscription-link"
+            :href="
+              '#sharing/' +
+              encodeURIComponent(
+                subscriptionForWorkspace(data.subscriptions, space.id).id,
+              ) +
+              '/subscriptions?workspaceId=' +
+              encodeURIComponent(space.id)
+            "
+            :aria-label="
+              t('查看订阅') +
+              ': ' +
+              subscriptionForWorkspace(data.subscriptions, space.id).name
+            "
+            @click.prevent.stop="
+              c.run('navigation', () =>
+                c.go(
+                  'sharing',
+                  subscriptionForWorkspace(data.subscriptions, space.id).id,
+                  'subscriptions',
+                  space.id,
+                ),
+              )
+            "
+          >
+            <el-tag size="small"
+              >{{ t("订阅") }} ·
+              {{
+                subscriptionForWorkspace(data.subscriptions, space.id).name
+              }}</el-tag
+            >
+          </a>
+        </TextTooltip>
       </div></el-card
     >
   </div>

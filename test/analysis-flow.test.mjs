@@ -14,6 +14,21 @@ test('分析证据可复用，分批保存返回确认与新修订，冲突不�
   const call=(name,args={})=>handler('call_tool',{name,arguments:{siteId:'s',...args}});
   const overview=await call('analyze_site');assert.equal(reads,0);assert.equal(overview.evidence.revision,1);assert.equal(overview.loginStatus,'unknown');assert(overview.instruction.includes('TLS_CERTIFICATE_ERROR'));assert(overview.instruction.includes('部分结果当作总数'));assert(overview.instruction.includes('临时查询不默认触发保存工具'));
   const evidence=await call('get_site_context',{sections:['page','auth','templates']});
+  assert(overview.instruction.includes('优先 API 配置'));
+  assert(evidence.definitionNotes.includes('仅一次 ctx.request'));
+  assert(evidence.definitionNotes.includes('钩子没有 ctx.request/fetch 能力'));
+  assert.equal(evidence.toolTemplate.execution,undefined);
+  assert.equal(evidence.toolTemplate.request.method,'GET');
+  const requests=[];
+  const scripted=vm.runInNewContext('('+evidence.scriptTemplate.execution.code+')') ;
+  const example=await scripted({}, {request:async request=>{
+    requests.push(request);
+    return {ok:true,status:200,body:requests.length===1?JSON.stringify({id:'example-id'}):JSON.stringify({name:'Example'})};
+  }});
+  assert.equal(requests.length,2);
+  assert.equal(requests[1].query.id,'example-id');
+  assert.equal(example.details.name,'Example');
+
   assert.equal(reads,1);assert.equal(evidence.evidence.page.url,baseUrl+'/');assert(Number.isFinite(Date.parse(evidence.evidence.page.capturedAt)));assert.equal(evidence.loginStatus,'unknown');
   const definition={name:'first_query',description:'query',inputSchema:{type:'object',properties:{},required:[],additionalProperties:false},request:{method:'GET',path:'/query'},response:{format:'json'}};
   const first=await call('save_site_tools',{revision:evidence.revision,tools:[definition]});

@@ -1,6 +1,7 @@
 <script setup>
 import { computed, inject } from "vue";
 import { Grid, Folder, Link } from "@element-plus/icons-vue";
+import TextTooltip from "./TextTooltip.vue";
 import { Context } from "../core/context.js";
 import { groupChain } from "../../../shared/groups.js";
 const props = defineProps({
@@ -32,6 +33,15 @@ const subscriptionHref = computed(() =>
           @click.prevent="c.run('navigation', () => c.go('sites'))"
           >{{ c.currentSpace.value?.name || t("工作空间") }}</a
         ><span v-else>{{ c.currentSpace.value?.name || t("工作空间") }}</span
+        ><TextTooltip
+          v-if="
+            c.currentSpace.value &&
+            c.workspaceId.value === c.data.value.defaultWorkspaceId
+          "
+          :content="t('AI 默认空间')"
+          ><el-tag size="small" type="success" :aria-label="t('AI 默认空间')"
+            >AI</el-tag
+          ></TextTooltip
         ><a
           v-if="c.subscription.value"
           class="subscription-link"
