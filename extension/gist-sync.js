@@ -112,7 +112,7 @@ export function createCloudSync(api,store,{fetcher=fetch,stop=async()=>{}}={}) {
   }
   const client=state=>createGistClient(state.token,fetcher);
   function requireToken(state){if(!state.token||state.authMethod!=='oauth')throw new Error('请先连接 GitHub');}
-  async function status(){const s=await readState();const needsReauth=s.authMethod==='oauth'&&s.tokenExpiresAt<=Date.now()&&(!s.refreshToken||s.refreshExpiresAt<=Date.now());return {backupEncryptionPending:!!s.backupEncryptionPending,backupEncrypted:!!s.backupEncrypted,backupUnlocked:!!s.gistId&&!!await passphrase(s.gistId),subscriptions:await subscriptions.list(),connected:!!s.token&&s.authMethod==='oauth'&&!needsReauth,needsReauth,restoreStrategy:await readRestoreStrategy(),syncStrategy:await readSyncStrategy(),oauth:await oauth.status(),account:s.account||'',gistId:s.gistId||'',backupUrl:s.backupEncrypted?backupPageUrl(s.gistId,s.backupUrl,s.account):'',backupDiscoveryComplete:!!s.backupDiscoveryComplete,backupCandidates:s.backupCandidates||[],discoveryError:s.discoveryError||'',lastSync:s.lastSync||'',shares:(s.shares||[]).map(({data,...meta})=>meta)};}
+  async function status(){const s=await readState();const needsReauth=s.authMethod==='oauth'&&s.tokenExpiresAt<=Date.now()&&(!s.refreshToken||s.refreshExpiresAt<=Date.now());return {backupEncryptionPending:!!s.backupEncryptionPending,backupEncrypted:!!s.backupEncrypted,backupUnlocked:!!s.gistId&&!!await passphrase(s.gistId),subscriptions:await subscriptions.list(),connected:!!s.token&&s.authMethod==='oauth'&&!needsReauth,needsReauth,restoreStrategy:await readRestoreStrategy(),syncStrategy:await readSyncStrategy(),oauth:await oauth.status(),account:s.account||'',gistId:s.gistId||'',backupUrl:s.backupEncrypted?backupPageUrl(s.gistId,s.backupUrl,s.account):'',backupDiscoveryComplete:!!s.backupDiscoveryComplete,backupCandidates:s.backupCandidates||[],discoveryError:s.discoveryError||'',lastSync:s.lastSync||'',shares:(s.shares||[]).map(({data,password,...meta})=>meta)};}
   async function connectOAuth(result){
     const {token:value,attemptId}=result,credentials=Object.fromEntries(['refreshToken','tokenExpiresAt','refreshExpiresAt','oauthClientId'].filter(k=>result[k]!==undefined).map(k=>[k,result[k]]));
     const state=await readState(),token=String(value||'').trim();if(!token||token.length>4096||/[\r\n]/.test(token))throw new Error('请填写有效的 GitHub Token');
@@ -152,10 +152,16 @@ export function createCloudSync(api,store,{fetcher=fetch,stop=async()=>{}}={}) {
         requireToken(state);
         if(typeof p.password!=='string'||!p.password||p.password.length>256)throw new Error('请输入有效的密码');
         await readShare(share.id,p.password,client(state));
+        share.password=p.password;
+        await saveState(state);
         return {url,password:p.password};
       }
+      if(share.password)return {url,password:share.password};
       const saved=(await shareUnlocks()).find(entry=>entry.id===share.id);
-      return saved?{url,password:saved.password}:{passwordRequired:true};
+      if(!saved)return {passwordRequired:true};
+      share.password=saved.password;
+      await saveState(state);
+      return {url,password:saved.password};
     }
     if(operation==='forgetShare'){state.shares=state.shares.filter(x=>x.id!==p.id);await saveState(state);return status();}
 
@@ -305,7 +311,7 @@ export function createCloudSync(api,store,{fetcher=fetch,stop=async()=>{}}={}) {
       let file=serializeTransferFile(data,{kind:'share',name,appVersion:api.runtime?.getManifest?.().version||'development'});
       if(encrypted)file=await encryptConfig(file,p.password,'share');
       const result=await github.write(existing?.id,SHARE_FILE,file,existing?.version,'SiteBridge · '+name);
-      const record={...result,name,encrypted,updatedAt:new Date().toISOString(),data};state.shares=[...(state.shares||[]).filter(x=>x.id!==record.id),record];await saveState(state);if(encrypted)await rememberSharePassword(record.id,p.password);return status();
+      const record={...result,name,encrypted,...(encrypted?{password:p.password}:{}),updatedAt:new Date().toISOString(),data};state.shares=[...(state.shares||[]).filter(x=>x.id!==record.id),record];await saveState(state);if(encrypted)await rememberSharePassword(record.id,p.password);return status();
     }
     if(operation==='shareData'){const share=state.shares.find(x=>x.id===p.id);if(!share)throw new Error('分享不存在');return share.data;}
     if(operation==='deleteShare'){

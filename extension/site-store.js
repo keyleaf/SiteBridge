@@ -521,7 +521,7 @@ export function createSiteStore(apiProvider,definitions){
       for(const c of checked.credentials)credentials[c.workspaceId][c.siteId]={value:c.value,baseUrl:c.baseUrl};
       const order=new Map((data.itemOrder||[]).map((key,index)=>[key,index]));items.sort((a,b)=>(order.get(JSON.stringify([a.workspaceId,a.id]))??Infinity)-(order.get(JSON.stringify([b.workspaceId,b.id]))??Infinity));
       for(const site of state.sites){const next=data.sites.find(s=>s.workspaceId===site.workspaceId&&s.id===site.id);if(!next||next.baseUrl!==site.baseUrl||!equal(next.auth,state.configsByWorkspace[site.workspaceId][site.id].auth))await stop(site);}
-      await apiProvider().storage.local.set({workspaces:data.workspaces,lockedWorkspaceIds:checked.lockedWorkspaceIds||[],defaultWorkspaceId:checked.defaultWorkspaceId,siteItems:items,siteItemsVersion:2,workspaceDataVersion:1,siteConfigs:configs,siteCredentials:credentials,uiPreferences:checked.preferences,subscriptions:checked.subscriptions,...(cloudState?{cloudSync:cloudState}:{})});
+      await apiProvider().storage.local.set({workspaces:data.workspaces,lockedWorkspaceIds:checked.lockedWorkspaceIds||[],defaultWorkspaceId:checked.defaultWorkspaceId,siteItems:items,siteItemsVersion:2,workspaceDataVersion:1,siteConfigs:configs,siteCredentials:credentials,uiPreferences:checked.preferences,subscriptions:checked.subscriptions,...(cloudState?{cloudSync:{...cloudState,shares:checked.shares??cloudState.shares}}:{})});
       return {saved:true};
     });
     if(key==='importTransfer')return (data,targetWorkspaceId,stop)=>run(async()=>{

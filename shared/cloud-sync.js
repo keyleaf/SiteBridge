@@ -14,11 +14,23 @@ export function canonical(value) {
 export const equal = (a,b) => JSON.stringify(canonical(a)) === JSON.stringify(canonical(b));
 const identifier = z.string().min(1).max(80).refine(x=>!['__proto__','prototype','constructor'].includes(x));
 const lockIds = z.array(identifier).optional();
-const envelope = z.object({lockedWorkspaceIds:lockIds,subscriptions:subscriptionRecordsSchema.default({}),format:z.literal('site-bridge-backup'),version:z.literal(1),data:z.unknown(),defaultWorkspaceId:z.string().max(80),preferences:z.object({theme:z.enum(['system','light','dark']),language:z.enum(['zh-CN','en'])}).strict(),credentials:z.array(z.object({workspaceId:identifier,siteId:identifier,baseUrl:z.string(),value:fixedTokenSchema}).strict())}).strict();
+const shareRecords=z.array(z.object({
+  id:z.string().regex(/^[a-f0-9]{1,64}$/i),
+  name:z.string().min(1).max(100),
+  url:z.url().refine(value=>new URL(value).origin==='https://gist.github.com').optional(),
+  version:z.string().min(1),
+  updatedAt:z.string(),
+  encrypted:z.boolean().default(false),
+  password:z.string().min(8).max(256).optional(),
+  data:z.unknown(),
+}).strict().transform(share=>({...share,data:serializeTransfer(parseTransfer(share.data))})))
+  .refine(shares=>new Set(shares.map(share=>share.id)).size===shares.length)
+  .optional();
+const envelope = z.object({shares:shareRecords,lockedWorkspaceIds:lockIds,subscriptions:subscriptionRecordsSchema.default({}),format:z.literal('site-bridge-backup'),version:z.literal(1),data:z.unknown(),defaultWorkspaceId:z.string().max(80),preferences:z.object({theme:z.enum(['system','light','dark']),language:z.enum(['zh-CN','en'])}).strict(),credentials:z.array(z.object({workspaceId:identifier,siteId:identifier,baseUrl:z.string(),value:fixedTokenSchema}).strict())}).strict();
 export function validateBackup(input) {
   if(input?.meta){
     const payload=backupPayloadSchema.parse(readConfigFile(input,['backup']).payload);
-    input={format:'site-bridge-backup',version:1,data:{format:'site-bridge',version:4,workspaces:payload.workspaces,siteItems:payload.siteItems},defaultWorkspaceId:payload.defaultWorkspaceId,preferences:payload.preferences,credentials:payload.credentials,subscriptions:payload.subscriptions,lockedWorkspaceIds:payload.lockedWorkspaceIds};
+    input={format:'site-bridge-backup',version:1,data:{format:'site-bridge',version:4,workspaces:payload.workspaces,siteItems:payload.siteItems},defaultWorkspaceId:payload.defaultWorkspaceId,preferences:payload.preferences,credentials:payload.credentials,subscriptions:payload.subscriptions,shares:payload.shares,lockedWorkspaceIds:payload.lockedWorkspaceIds};
   }
   const result=envelope.parse(input),data=parseTransfer(result.data);
   if(result.defaultWorkspaceId&&!data.workspaces.some(x=>x.id===result.defaultWorkspaceId))throw new Error('备份的默认空间不存在');
@@ -30,17 +42,19 @@ export function validateBackup(input) {
   const locked = [...new Set(result.lockedWorkspaceIds || [])].sort();
   if(locked.some(id=>!data.workspaces.some(w=>w.id===id)))throw new Error('备份包含不存在的锁定空间');
   delete result.lockedWorkspaceIds;
+  if(result.shares===undefined)delete result.shares;
   return {...result,...(locked.length?{lockedWorkspaceIds:locked}:{}),data:serializeTransfer(data),credentials:result.credentials.sort((a,b)=>JSON.stringify([a.workspaceId,a.siteId]).localeCompare(JSON.stringify([b.workspaceId,b.siteId])))};
 }
 export function makeBackup(state,raw) {
   const credentials=[];
   for(const s of state.sites){const c=raw.siteCredentials?.[s.workspaceId]?.[s.id];if(c&&c.baseUrl===s.baseUrl&&(state.configsByWorkspace?.[s.workspaceId]||state.configs)[s.id].auth?.source.type==='fixed')credentials.push({workspaceId:s.workspaceId,siteId:s.id,...c});}
-  return validateBackup({format:'site-bridge-backup',version:1,data:serializeTransfer(exportTransfer(state)),defaultWorkspaceId:state.defaultWorkspaceId||'',preferences:{theme:raw.uiPreferences?.theme||'system',language:raw.uiPreferences?.language||'zh-CN'},credentials,lockedWorkspaceIds:raw.lockedWorkspaceIds,subscriptions:raw.subscriptions||{}});
+  return validateBackup({format:'site-bridge-backup',version:1,data:serializeTransfer(exportTransfer(state)),defaultWorkspaceId:state.defaultWorkspaceId||'',preferences:{theme:raw.uiPreferences?.theme||'system',language:raw.uiPreferences?.language||'zh-CN'},credentials,shares:raw.cloudSync?.shares,lockedWorkspaceIds:raw.lockedWorkspaceIds,subscriptions:raw.subscriptions||{}});
 }
 // Merge independently addressable entities; tools use their site-local name.
 function records(snapshot) {
   const b=validateBackup(snapshot),data=parseTransfer(b.data),r=new Map();
   const add=(key,value)=>r.set(JSON.stringify(key),value);
+  for(const share of b.shares||[])add(['share',share.id],share);
   for(const id of b.lockedWorkspaceIds||[])add(['lock',id],id);
   for(const w of data.workspaces)add(['space',w.id],w);
   for(const g of data.groups)add(['group',g.workspaceId,g.id],g);
@@ -52,6 +66,11 @@ function records(snapshot) {
 }
 export function mergeBackups(base,local,remote,choices={}) {
   const a=base?records(base):new Map(),l=records(local),r=records(remote),out=new Map(),conflicts=[];
+  // Backups created before share records were included cannot express share deletions.
+  for(const [snapshot, target] of [[local,l],[remote,r]]){
+    if(snapshot.shares!==undefined)continue;
+    for(const [key,value] of a)if(JSON.parse(key)[0]==='share')target.set(key,value);
+  }
   for(const key of new Set([...a.keys(),...l.keys(),...r.keys()])){
     const old=a.get(key),left=l.get(key),right=r.get(key);let value;
     if(equal(left,right))value=left;
@@ -77,13 +96,13 @@ export function mergeBackups(base,local,remote,choices={}) {
   const ids=[...groups,...sites].map(x=>JSON.stringify([x.workspaceId,x.id]));
   const itemOrder=[...new Set([...(get(['itemOrder'])||[]).filter(id=>ids.includes(id)),...ids])];
   const data=parseTransfer({workspaces,groups,sites,itemOrder});
-  return {conflicts:[],backup:validateBackup({format:'site-bridge-backup',version:1,data:serializeTransfer(data),defaultWorkspaceId:get(['default'])||'',preferences:get(['preferences']),credentials:entries('credential'),lockedWorkspaceIds:entries('lock').filter(id=>workspaces.some(w=>w.id===id)),subscriptions:Object.fromEntries(entries('subscription').map(r=>[r.id,r]))})};
+  return {conflicts:[],backup:validateBackup({format:'site-bridge-backup',version:1,data:serializeTransfer(data),defaultWorkspaceId:get(['default'])||'',preferences:get(['preferences']),credentials:entries('credential'),shares:local.shares!==undefined||remote.shares!==undefined?entries('share'):undefined,lockedWorkspaceIds:entries('lock').filter(id=>workspaces.some(w=>w.id===id)),subscriptions:Object.fromEntries(entries('subscription').map(r=>[r.id,r]))})};
 }
 
-const backupPayloadSchema=z.object({lockedWorkspaceIds:lockIds,subscriptions:subscriptionRecordsSchema.default({}),workspaces:z.array(z.unknown()),siteItems:z.array(z.unknown()),defaultWorkspaceId:z.string().max(80),credentials:z.array(z.unknown()),preferences:z.unknown()}).strict();
+const backupPayloadSchema=z.object({shares:shareRecords,lockedWorkspaceIds:lockIds,subscriptions:subscriptionRecordsSchema.default({}),workspaces:z.array(z.unknown()),siteItems:z.array(z.unknown()),defaultWorkspaceId:z.string().max(80),credentials:z.array(z.unknown()),preferences:z.unknown()}).strict();
 export function serializeBackup(snapshot,metadata){
   const backup=validateBackup(snapshot),data=backup.data;
-  return serializeConfigFile('backup','SiteBridge personal backup',backupPayloadSchema.parse({workspaces:data.workspaces,siteItems:data.siteItems,defaultWorkspaceId:backup.defaultWorkspaceId,credentials:backup.credentials,preferences:backup.preferences,subscriptions:backup.subscriptions,lockedWorkspaceIds:backup.lockedWorkspaceIds}),metadata);
+  return serializeConfigFile('backup','SiteBridge personal backup',backupPayloadSchema.parse({workspaces:data.workspaces,siteItems:data.siteItems,defaultWorkspaceId:backup.defaultWorkspaceId,credentials:backup.credentials,preferences:backup.preferences,subscriptions:backup.subscriptions,shares:backup.shares,lockedWorkspaceIds:backup.lockedWorkspaceIds}),metadata);
 }
 export function readBackupMetadata(input){
  const file=readConfigFile(input,['backup']);backupPayloadSchema.parse(file.payload);return file.meta;
@@ -106,7 +125,9 @@ export function restoreBackup(localSnapshot,historicalSnapshot,strategy){
   });
   for(const item of local.data.siteItems)if(!historicalKeys.has(key(item)))siteItems.push(item);
   const credentials=[...historical.credentials,...local.credentials.filter(c=>!historicalKeys.has(JSON.stringify([c.workspaceId,c.siteId])))];
-  return validateBackup({...historical,data:{format:'site-bridge',version:4,workspaces:[...workspaces.values()],siteItems},defaultWorkspaceId:historical.defaultWorkspaceId||local.defaultWorkspaceId||workspaces.keys().next().value||'',credentials,lockedWorkspaceIds:[...(historical.lockedWorkspaceIds||[]),...(local.lockedWorkspaceIds||[]).filter(id=>!historical.data.workspaces.some(w=>w.id===id))],subscriptions:{...local.subscriptions,...historical.subscriptions}});
+  const shares=historical.shares===undefined?local.shares:
+    [...new Map([...(local.shares||[]),...historical.shares].map(share=>[share.id,share])).values()];
+  return validateBackup({...historical,shares,data:{format:'site-bridge',version:4,workspaces:[...workspaces.values()],siteItems},defaultWorkspaceId:historical.defaultWorkspaceId||local.defaultWorkspaceId||workspaces.keys().next().value||'',credentials,lockedWorkspaceIds:[...(historical.lockedWorkspaceIds||[]),...(local.lockedWorkspaceIds||[]).filter(id=>!historical.data.workspaces.some(w=>w.id===id))],subscriptions:{...local.subscriptions,...historical.subscriptions}});
 }
 
 export function assertWorkspaceUnlocked(state, id) {
