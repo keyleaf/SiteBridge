@@ -273,9 +273,7 @@ async function chooseShare() {
   });
 }
 async function copyShare(share) {
-  const { url, password } = await readWithSharePassword("copyShare", {
-    id: share.id,
-  });
+  const { url, password } = await c.cloud("copyShare", { id: share.id });
   await copy(
     password === undefined ? url : url + "\n" + t("密码") + "：" + password,
   );

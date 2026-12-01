@@ -274,10 +274,6 @@ test('encrypted shares unlock before import or subscription, and updates retain 
  assert.deepEqual(await publisher('copyShare',{id:share.id}),{url:share.url,password});
  await h.api.storage.session.remove('shareUnlocks');
  assert.deepEqual(await publisher('copyShare',{id:share.id}),{url:share.url,password});
- delete h.data.cloudSync.shares[0].password;
- assert.deepEqual(await publisher('copyShare',{id:share.id}),{passwordRequired:true});
- await assert.rejects(publisher('copyShare',{id:share.id,password:'wrong-password'}),/密码错误/);
- assert.deepEqual(await publisher('copyShare',{id:share.id,password}),{url:share.url,password});
  assert.doesNotMatch(JSON.stringify(await publisher('status')),/example-share-password/);
  const snapshot=await h.store.cloudSnapshot();
  const restored=validateBackup(await decryptConfig(await encryptConfig(serializeBackup(snapshot),TEST_PASSWORD,'backup'),TEST_PASSWORD,'backup'));

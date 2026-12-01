@@ -148,20 +148,7 @@ export function createCloudSync(api,store,{fetcher=fetch,stop=async()=>{}}={}) {
       if(!share)throw new Error('分享不存在');
       const url=backupPageUrl(share.id,share.url,state.account);
       if(!share.encrypted)return {url};
-      if(p.password!==undefined){
-        requireToken(state);
-        if(typeof p.password!=='string'||!p.password||p.password.length>256)throw new Error('请输入有效的密码');
-        await readShare(share.id,p.password,client(state));
-        share.password=p.password;
-        await saveState(state);
-        return {url,password:p.password};
-      }
-      if(share.password)return {url,password:share.password};
-      const saved=(await shareUnlocks()).find(entry=>entry.id===share.id);
-      if(!saved)return {passwordRequired:true};
-      share.password=saved.password;
-      await saveState(state);
-      return {url,password:saved.password};
+      return {url,password:share.password};
     }
     if(operation==='forgetShare'){state.shares=state.shares.filter(x=>x.id!==p.id);await saveState(state);return status();}
 
