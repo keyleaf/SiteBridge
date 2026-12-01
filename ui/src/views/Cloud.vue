@@ -1,4 +1,5 @@
 <script setup>
+import { requestTransferPassword } from "../core/transfer-password.js";
 import {
   inject,
   ref,
@@ -9,7 +10,7 @@ import {
   watch,
   nextTick,
 } from "vue";
-import { ElMessage } from "element-plus";
+import { ElMessage, ElMessageBox } from "element-plus";
 import {
   Refresh,
   Clock,
@@ -134,15 +135,67 @@ async function executeSync(plan, mode, conflictChoices = {}) {
   await refresh();
   ElMessage.success(t("同步完成"));
 }
+async function backupPassword(enable) {
+  const title = t(enable ? "设置备份密码" : "解锁备份");
+  const { value: password } = await ElMessageBox.prompt(
+    t(
+      enable
+        ? "设置至少 8 个字符的密码。下次点击「立即同步」时将新建加密备份。"
+        : "输入备份密码以在当前浏览器会话解锁。",
+    ),
+    title,
+    {
+      inputType: "password",
+      inputValidator: (value) =>
+        !!value && value.length <= 256 && (!enable || value.length >= 8),
+      inputErrorMessage: t("请输入有效的备份密码"),
+      confirmButtonText: t("确认"),
+      cancelButtonText: t("取消"),
+    },
+  );
+  if (enable) {
+    const { value } = await ElMessageBox.prompt(t("再次输入备份密码"), title, {
+      inputType: "password",
+      inputValidator: (value) => value === password,
+      inputErrorMessage: t("两次输入的密码不一致"),
+      confirmButtonText: t("确认"),
+      cancelButtonText: t("取消"),
+    });
+    await c.cloud("enableBackupEncryption", { password: value });
+    ElMessage.success(t("加密设置已保存，点击「立即同步」创建加密备份。"));
+  } else await c.cloud("unlockBackup", { password });
+  await refresh();
+}
+async function bindBackup() {
+  const { value } = await ElMessageBox.prompt(
+    t("输入本账号的备份 Gist 链接"),
+    t("绑定备份"),
+    {
+      inputValidator: (value) => !!value?.trim(),
+      confirmButtonText: t("确认"),
+      cancelButtonText: t("取消"),
+    },
+  );
+  state.value = await c.cloud("bindBackup", { link: value.trim() });
+  ElMessage.success(t("备份已绑定。可在「历史版本」中选择要恢复的版本。"));
+}
 async function sync() {
-  const plan = await c.cloud("plan");
+  let plan = await c.cloud("plan");
+  if (plan.encryptionPasswordRequired) {
+    await backupPassword(true);
+    plan = await c.cloud("plan");
+  }
+  if (plan.unlockRequired) {
+    await backupPassword(false);
+    plan = await c.cloud("plan");
+  }
   if (plan.chooseBackup) {
     backupId.value = "";
     candidates.value = true;
     return;
   }
   if (
-    plan.strategy === "merge" &&
+    (plan.strategy === "merge" || (plan.encrypted && plan.first)) &&
     !plan.empty &&
     (plan.first || plan.conflicts.length || plan.mergeError)
   ) {
@@ -157,9 +210,11 @@ async function selectBackup() {
   await c.cloud("selectBackup", { id: backupId.value });
   candidates.value = false;
   await refresh();
-  await sync();
+  ElMessage.success(t("备份已绑定。可在「历史版本」中选择要恢复的版本。"));
 }
 async function openHistory() {
+  if (state.value.backupEncrypted && !state.value.backupUnlocked)
+    await backupPassword(false);
   historyOpen.value = true;
   history.value = [];
   await c.run("history", async () => {
@@ -203,12 +258,27 @@ async function chooseShare() {
     title: t("选择分享内容"),
     submit: t("发布分享"),
     selection,
-    onSubmit: async (data) => {
-      await c.cloud("publish", { id: id || undefined, name, data });
+    allowEncryption: !id,
+    onSubmit: async (data, { encrypt }) => {
+      const existing = state.value.shares?.find((share) => share.id === id);
+      const password = encrypt
+        ? await requestTransferPassword(t, "设置分享密码", true)
+        : existing?.encrypted
+          ? await requestTransferPassword(t, "解锁分享")
+          : undefined;
+      await c.cloud("publish", { id: id || undefined, name, data, password });
       await refresh();
       ElMessage.success(t("分享已发布"));
     },
   });
+}
+async function copyShare(share) {
+  const { url, password } = await readWithSharePassword("copyShare", {
+    id: share.id,
+  });
+  await copy(
+    password === undefined ? url : url + "\n" + t("密码") + "：" + password,
+  );
 }
 async function deleteShare(record) {
   await c.confirm(t("删除云端 Gist 和本机记录，原分享链接将失效。"));
@@ -226,8 +296,16 @@ async function deleteShare(record) {
   }
   await refresh();
 }
+async function readWithSharePassword(operation, params) {
+  const result = await c.cloud(operation, params);
+  if (!result.passwordRequired) return result;
+  const password = await requestTransferPassword(t, "解锁分享");
+  return c.cloud(operation, { ...params, password });
+}
 async function importShare() {
-  const data = await c.cloud("readShare", { gist: shareForm.link });
+  const data = await readWithSharePassword("readShare", {
+    gist: shareForm.link,
+  });
   shareOpen.value = false;
   await transfer.value.importData(data);
 }
@@ -243,7 +321,7 @@ function chooseSubscription(record) {
   const permission = requestPermissions();
   void c.run("subscription-read", async () => {
     if (!(await permission)) throw new Error(t("未授予 GitHub 访问权限"));
-    const result = await c.cloud(
+    const result = await readWithSharePassword(
       "subscriptionRead",
       record ? { id: record.id } : { gist: subForm.link },
     );
@@ -267,13 +345,13 @@ function chooseSubscription(record) {
 }
 function checkSubscription(record) {
   const permission = requestPermissions();
-  subscriptionReview.value = true;
   subscriptionPlan.value = null;
   void c.run("subscription-check", async () => {
     if (!(await permission)) throw new Error(t("未授予 GitHub 访问权限"));
-    subscriptionPlan.value = await c.cloud("subscriptionPlan", {
+    subscriptionPlan.value = await readWithSharePassword("subscriptionPlan", {
       id: record.id,
     });
+    subscriptionReview.value = true;
   });
 }
 async function applySubscription() {
@@ -369,8 +447,8 @@ onUnmounted(() => {
               >{{ t("立即同步") }}</el-button
             ><el-button
               :icon="Clock"
-              :disabled="!state.gistId"
-              @click="openHistory"
+              :disabled="!state.backupEncrypted"
+              @click="c.run('open-history', openHistory)"
               >{{ t("历史版本") }}</el-button
             ><el-button
               :icon="SwitchButton"
@@ -380,11 +458,44 @@ onUnmounted(() => {
           >
         </div>
       </div>
-      <p class="muted" style="margin-top: 20px">
-        {{
-          t("个人备份包含站点固定 Token，以明文保存；分享请使用独立分享功能。")
-        }}
-      </p>
+      <div v-if="state.connected" class="actions" style="margin-top: 20px">
+        <el-button
+          v-if="!state.backupEncrypted && !state.backupEncryptionPending"
+          :loading="c.busy.has('backup-password')"
+          @click="c.run('backup-password', () => backupPassword(true))"
+        >
+          {{ t("设置备份密码") }}
+        </el-button>
+        <el-tag v-if="state.backupEncryptionPending" type="info">{{
+          t("待同步加密备份")
+        }}</el-tag>
+        <el-tag
+          v-else-if="state.backupEncrypted"
+          :type="state.backupUnlocked ? 'success' : 'warning'"
+        >
+          {{ t(state.backupUnlocked ? "备份已加密" : "备份待解锁") }}
+        </el-tag>
+        <el-button
+          v-if="state.backupEncrypted && !state.backupUnlocked"
+          :loading="c.busy.has('backup-password')"
+          @click="c.run('backup-password', () => backupPassword(false))"
+        >
+          {{ t("解锁备份") }}
+        </el-button>
+        <el-link
+          v-if="state.backupUrl"
+          :href="state.backupUrl"
+          target="_blank"
+          rel="noopener noreferrer"
+          >{{ t("备份链接") }}</el-link
+        >
+        <el-button
+          text
+          :loading="c.busy.has('bind-backup')"
+          @click="c.run('bind-backup', bindBackup)"
+          >{{ t("绑定备份") }}</el-button
+        >
+      </div>
       <el-alert
         v-if="state.discoveryError"
         :title="state.discoveryError"
@@ -522,11 +633,8 @@ onUnmounted(() => {
         <div class="actions">
           <el-button
             :icon="CopyDocument"
-            @click="
-              c.run('copy-share', () =>
-                copy('https://gist.github.com/' + share.id),
-              )
-            "
+            :loading="c.busy.has('copy-share')"
+            @click="c.run('copy-share', () => copyShare(share))"
             >{{ t("复制链接") }}</el-button><el-button
             @click="editShare(share)"
             >{{ t("编辑分享") }}</el-button

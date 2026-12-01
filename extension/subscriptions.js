@@ -6,19 +6,19 @@ export function createSubscriptions(api,store,{readShare,stop=async()=>{}}){
  const snapshot=async()=>{const raw=await store.directory();return Object.fromEntries(['workspaces','siteItems','siteConfigs','siteCredentials','subscriptions'].map(k=>[k,raw[k]]));};
  async function records(){return (await api.storage.local.get('subscriptions')).subscriptions||{};}
  async function get(id){const record=(await records())[id];if(!record)throw new Error('订阅不存在');return record;}
- async function preview(gist){const remote=await readShare(gist),data=serializeTransfer(parseTransferFile(remote.content,['share'])),key=crypto.randomUUID();previews.clear();previews.set(key,{...remote,data,createdAt:Date.now()});return {key,data,version:remote.version};}
+ async function preview(gist,password){const remote=await readShare(gist,password),data=serializeTransfer(parseTransferFile(remote.content,['share'])),key=crypto.randomUUID();previews.clear();previews.set(key,{...remote,data,createdAt:Date.now()});return {key,data,version:remote.version};}
  return {
   list:async()=>Object.values(await records()).map(({source,scope,localAuth,...record})=>record),
   async handle(operation,p={}){
    if(operation==='subscriptionRead'){
-    const record=p.id?await get(p.id):undefined,result=await preview(record?.gistId||p.gist);
+    const record=p.id?await get(p.id):undefined,result=await preview(record?.gistId||p.gist,p.password);
     return {...result,selection:record?selectSubscription(result.data,record.scope):undefined,name:record?.name||'SiteBridge'};
    }
    if(operation==='subscriptionPlan'){
     const expected=await snapshot(),previous=p.id?expected.subscriptions?.[p.id]:undefined,remote=p.previewKey?previews.get(p.previewKey):undefined;
     if(p.id&&!previous)throw new Error('订阅不存在');
     if(p.previewKey&&(!remote||Date.now()-remote.createdAt>15*60*1000))throw new Error('订阅预览已过期，请重新检查');
-    const fetched=remote||await readShare(previous?.gistId||p.gist),source=serializeTransfer((fetched.data?parseTransfer(fetched.data):parseTransferFile(fetched.content,['share'])));
+    const fetched=remote||await readShare(previous?.gistId||p.gist,p.password),source=serializeTransfer((fetched.data?parseTransfer(fetched.data):parseTransferFile(fetched.content,['share'])));
     if(previous&&previous.gistId!==fetched.id)throw new Error('订阅来源不一致');
     const scope=scopeSchema.parse(p.scope||previous?.scope),selected=selectSubscription(source,scope),record={...previous,id:previous?.id||crypto.randomUUID(),gistId:fetched.id,name:String(p.name||previous?.name||'SiteBridge').trim().slice(0,100),version:fetched.version,scope,source,spaces:structuredClone(previous?.spaces||{}),updatedAt:new Date().toISOString()};
     if(!record.name)throw new Error('请填写订阅名称');

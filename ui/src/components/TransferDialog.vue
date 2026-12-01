@@ -1,4 +1,9 @@
 <script setup>
+import { requestTransferPassword } from "../core/transfer-password.js";
+import {
+  decryptConfig,
+  encryptConfig,
+} from "../../../shared/backup-encryption.js";
 import TextTooltip from "./TextTooltip.vue";
 import { computed, inject, ref, nextTick } from "vue";
 import { ElMessage } from "element-plus";
@@ -26,6 +31,8 @@ const c = inject(Context),
   title = ref(""),
   submitText = ref(""),
   callback = ref(null),
+  allowEncryption = ref(false),
+  encryptSelection = ref(false),
   enabledSites = ref(new Set()),
   selectedTools = ref(new Set()),
   selectedNodes = ref(new Set()),
@@ -251,6 +258,8 @@ async function choose(payload, custom = {}) {
   title.value = custom.title || t("选择内容");
   submitText.value = custom.submit || t("确认");
   callback.value = custom.onSubmit || null;
+  allowEncryption.value = !!custom.allowEncryption;
+  encryptSelection.value = false;
   filter.value = "";
   const selection = custom.selection
     ? parseTransfer(custom.selection)
@@ -314,19 +323,24 @@ function exportData(kind, id) {
   void choose(snapshot, {
     title: t("导出配置"),
     submit: t("导出"),
-    onSubmit: async (selected) => {
-      const content = serializeTransferFile(selected, {
-          name:
-            selected.workspaces.length === 1
-              ? selected.workspaces[0].name
-              : "SiteBridge export",
-          appVersion: c.api.runtime.getManifest().version,
-        }),
-        url = URL.createObjectURL(
-          new Blob([JSON.stringify(content, null, 2)], {
-            type: "application/json",
-          }),
-        ),
+    allowEncryption: true,
+    onSubmit: async (selected, { encrypt }) => {
+      let content = serializeTransferFile(selected, {
+        name:
+          selected.workspaces.length === 1
+            ? selected.workspaces[0].name
+            : "SiteBridge export",
+        appVersion: c.api.runtime.getManifest().version,
+      });
+      if (encrypt) {
+        const password = await requestTransferPassword(t, "设置导出密码", true);
+        content = await encryptConfig(content, password, "export");
+      }
+      const blob = new Blob([JSON.stringify(content, null, 2)], {
+        type: "application/json",
+      });
+      if (blob.size > 32 * 1024 * 1024) throw new Error(t("文件超过 32MiB"));
+      const url = URL.createObjectURL(blob),
         a = document.createElement("a");
       a.href = url;
       a.download = CONFIG_FILES.export;
@@ -346,7 +360,18 @@ async function onFile(event) {
     const selected = input.files[0];
     if (!selected) return;
     if (selected.size > 32 * 1024 * 1024) throw new Error(t("文件超过 32MiB"));
-    await choose(parseTransferFile(JSON.parse(await selected.text())), {
+    let content = JSON.parse(await selected.text());
+    if (content?.meta?.encrypted === true) {
+      const kind = content.meta.kind;
+      if (kind !== "export" && kind !== "share")
+        throw new Error(t("配置文件用途不匹配"));
+      const password = await requestTransferPassword(
+        t,
+        kind === "share" ? "解锁分享" : "解锁导出文件",
+      );
+      content = await decryptConfig(content, password, kind);
+    }
+    await choose(parseTransferFile(content), {
       title: t("导入预览"),
       submit: t("确认导入"),
       importing: true,
@@ -360,7 +385,7 @@ async function onFile(event) {
       },
     });
   } catch (e) {
-    ElMessage.error(t(e.message));
+    if (e !== "cancel" && e !== "close") ElMessage.error(t(e.message));
   } finally {
     input.value = "";
   }
@@ -368,7 +393,10 @@ async function onFile(event) {
 async function submit() {
   const selected = chosen();
   if (!selected.workspaces.length) throw new Error(t("请至少选择一项"));
-  await callback.value?.(serializeTransfer(selected), { scope: scope() });
+  await callback.value?.(serializeTransfer(selected), {
+    scope: scope(),
+    encrypt: encryptSelection.value,
+  });
   open.value = false;
 }
 function count(node) {
@@ -504,6 +532,9 @@ defineExpose({
       </div>
     </div>
     <template #footer
+      ><el-checkbox v-if="allowEncryption" v-model="encryptSelection">{{
+        t("加密配置")
+      }}</el-checkbox
       ><el-button @click="open = false">{{ t("取消") }}</el-button
       ><el-button
         type="primary"

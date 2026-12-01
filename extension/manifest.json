@@ -14,7 +14,8 @@
   ],
   "optional_permissions": [
     "cookies",
-    "bookmarks"
+    "bookmarks",
+    "tabs"
   ],
   "optional_host_permissions": [
     "http://*/*",

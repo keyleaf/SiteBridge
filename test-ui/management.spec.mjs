@@ -1384,3 +1384,26 @@ test("tool coordinate copy works in both lists without navigating or changing se
   expect(await page.evaluate(() => window.__copiedText)).toBe(copied);
   expect(h.errors).toEqual([]);
 });
+
+test("site management shows a site saved outside the open page", async ({
+  page,
+}) => {
+  const { store } = await setup(page);
+  await store.createPending({
+    name: "Externally added Jenkins",
+    baseUrl: "https://jenkins.test",
+    workspaceId: "default",
+  });
+  await page.evaluate(() =>
+    chrome.storage.onChanged.__dispatch(
+      { siteItems: {}, siteConfigs: {} },
+      "local",
+    ),
+  );
+  await expect(
+    page.getByRole("heading", {
+      name: "Externally added Jenkins",
+      exact: true,
+    }),
+  ).toBeVisible();
+});

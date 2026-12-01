@@ -1,4 +1,4 @@
-import { reactive, computed, ref } from "vue";
+import { reactive, computed, ref, watch } from "vue";
 import { ElMessage, ElMessageBox } from "element-plus";
 import { t as translate, setLanguage } from "../../../extension/i18n.js";
 import {
@@ -35,7 +35,7 @@ export function createContext(api = globalThis.chrome) {
     dirty = ref(false),
     status = ref({}),
     cloudState = ref({ shares: [], subscriptions: [] }),
-    permissions = reactive({ cookies: false, bookmarks: false });
+    permissions = reactive({ cookies: false, bookmarks: false, tabs: false });
   const currentSpace = computed(() =>
       data.value.workspaces.find((w) => w.id === workspaceId.value),
     ),
@@ -140,7 +140,8 @@ export function createContext(api = globalThis.chrome) {
     route.value = readRoute(hash);
   }
   let refreshPromise,
-    dataRevision = 0;
+    dataRevision = 0,
+    appliedRevision = 0;
   async function refreshDirectory() {
     const raw = await api.storage.local.get([
       "workspaces",
@@ -168,6 +169,7 @@ export function createContext(api = globalThis.chrome) {
           const next = await manage("workspace");
           if (revision !== dataRevision) continue;
           data.value = next;
+          appliedRevision = revision;
           if (!next.workspaces.some((w) => w.id === workspaceId.value))
             workspaceId.value = next.defaultWorkspaceId || "";
           return next;
@@ -189,7 +191,7 @@ export function createContext(api = globalThis.chrome) {
     status.value = values;
   }
   async function refreshPermissions() {
-    for (const name of ["cookies", "bookmarks"])
+    for (const name of ["cookies", "bookmarks", "tabs"])
       permissions[name] = await api.permissions.contains({
         permissions: [name],
       });
@@ -243,6 +245,9 @@ export function createContext(api = globalThis.chrome) {
         "defaultWorkspaceId",
         "subscriptions",
         "lockedWorkspaceIds",
+        "siteItems",
+        "siteConfigs",
+        "siteCredentials",
       ].some((key) => Object.hasOwn(changes, key))
     ) {
       dataRevision++;
@@ -252,6 +257,10 @@ export function createContext(api = globalThis.chrome) {
       });
     }
   };
+  const stopDeferredRefresh = watch(dirty, (isDirty) => {
+    if (!isDirty && appliedRevision !== dataRevision)
+      void run("deferred-directory-refresh", refresh);
+  });
   api?.storage?.onChanged?.addListener(onStorage);
   const onPermissions = () => void run("permissions", refreshPermissions);
   const onBeforeUnload = (event) => {
@@ -265,6 +274,7 @@ export function createContext(api = globalThis.chrome) {
   api?.permissions?.onAdded?.addListener(onPermissions);
   api?.permissions?.onRemoved?.addListener(onPermissions);
   const cleanup = () => {
+    stopDeferredRefresh();
     window.removeEventListener("focus", onPermissions);
     window.removeEventListener("beforeunload", onBeforeUnload);
     api?.permissions?.onAdded?.removeListener(onPermissions);
