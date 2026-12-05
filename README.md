@@ -20,16 +20,30 @@ npm run build
 
 ## 安装与更新
 
+### 1. 安装本地桥接
+
+从分发包解压后，在包目录运行 `./install.sh`。从源码开发时，构建后运行 `npm run install:host`。安装器将扩展和桥接文件复制到 `~/.site-bridge/`，并为当前系统用户注册 Chrome Native Host。
+
+### 2. 加载 Chrome 扩展
+
+打开 `chrome://extensions`，启用开发者模式，点击「加载已解压的扩展程序」，选择 `~/.site-bridge/extension/`。打开 SiteBridge「概览」页，点击「检查连接」确认桥接状态。
+
+### 3. 配置 MCP 客户端
+
+安装器会生成 `~/.site-bridge/mcp-config.json`，供支持 `mcpServers` JSON 格式的客户端参考。**每个客户端的 MCP 配置需要首次手动添加。**
+
+如果使用 Codex CLI，在终端运行：
+
 ```bash
-npm run install:host
+codex mcp add site-bridge -- "$HOME/.site-bridge/mcp.sh"
+codex mcp list
 ```
 
-安装到 `~/.site-bridge/` 的固定目录，扩展位于 `~/.site-bridge/extension/`，MCP 启动器位于 `~/.site-bridge/mcp.sh`。没有 current 软链或运行时版本切换。
+第一条命令将 SiteBridge 注册到 Codex，第二条检查配置是否存在。重新打开 Codex 会话后，可调用 `bridge_status` 检查浏览器连接。其他 MCP 客户端按各自的设置界面添加标准输入输出（stdio）服务，启动命令使用安装器输出的 `mcp.sh` 绝对路径。
 
-1. 打开 `chrome://extensions`，启用开发者模式。
-2. 加载 `~/.site-bridge/extension/`，或重新加载原先从此目录安装的扩展。
-3. MCP 客户端配置 `site-bridge`，命令填写安装器输出的 `mcp.sh` 绝对路径。
-4. 更新后重新加载扩展并重连 MCP。保持相同扩展 ID，无需卸载扩展；卸载会删除 Chrome 中的本地配置。
+### 更新
+
+重新运行安装器，然后在 Chrome 扩展页点击「重新加载」，再重连 MCP。沿用原启动路径时，客户端配置可继续使用。保持相同扩展 ID，无需卸载扩展。卸载会删除 Chrome 中的本地配置。
 
 固定公钥保持扩展身份。Native Host 注册名保留 `com.chrome_mcp_bridge.host`，避免破坏现有连接。分发安装支持 macOS、Linux；Windows 安装与真实机器验证待完成。不同平台或架构的分发包不能混用。
 

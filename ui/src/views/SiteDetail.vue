@@ -23,7 +23,6 @@ const c = inject(Context),
   search = ref(""),
   selection = ref(null),
   newTool = ref(false),
-  capture = ref(null),
   basic = reactive({
     name: "",
     baseUrl: "",
@@ -142,9 +141,6 @@ async function toggle(tool, value) {
   });
   await c.refresh();
 }
-async function observe(operation) {
-  capture.value = await c.manage(operation, { siteId: site.value.id });
-}
 async function copyPrompt() {
   await navigator.clipboard.writeText(
     `${t("analysis.prompt", { name: site.value.name, siteId: site.value.id })}\nworkspaceId: ${c.workspaceId.value}`,
@@ -238,6 +234,10 @@ async function copyPrompt() {
             :placeholder="t('搜索工具名称或说明')"
           />
           <div v-if="!locked" class="actions">
+            <el-button
+              @click="c.run('navigation', () => c.go('capture', site.id))"
+              >{{ t("接口观察") }}</el-button
+            >
             <el-button @click="c.run('copy-prompt', copyPrompt)">{{
               t("让 AI 分析网站")
             }}</el-button><el-button
@@ -299,30 +299,7 @@ async function copyPrompt() {
             v-else
             :description="t('选择一个工具，查看或编辑定义。')"
           />
-        </div>
-        <el-collapse
-          class="capture-panel"
-          v-if="!locked"
-          style="margin-top: 24px"
-          ><el-collapse-item :title="t('网站分析与接口观察')" name="capture"
-            ><div class="actions">
-              <el-button
-                @click="c.run('capture', () => observe('capture_start'))"
-                >{{ t("开始捕获") }}</el-button><el-button
-                @click="c.run('capture', () => observe('capture_list'))"
-                >{{ t("刷新") }}</el-button
-              ><el-button
-                @click="c.run('capture', () => observe('capture_stop'))"
-                >{{ t("停止捕获") }}</el-button
-              >
-            </div>
-            <el-input
-              v-if="capture"
-              :model-value="JSON.stringify(capture, null, 2)"
-              type="textarea"
-              :rows="12"
-              readonly
-              class="code-input" /></el-collapse-item></el-collapse></el-tab-pane
+        </div> </el-tab-pane
       ><el-tab-pane :label="t('认证配置')" name="auth"
         ><AuthForm
           v-if="!configLocked"

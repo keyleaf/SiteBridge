@@ -43,7 +43,7 @@ server.setRequestHandler(CallToolRequestSchema, async request => {
       // 业务工具由扩展中的当前站点包校验和执行，MCP 主体不保存业务接口。
       result = await callBrowser("call_tool", { name, arguments: args });
     }
-    if (["create_site","delete_site","save_site_tools","update_site_tool"].includes(name)) await refreshTools().catch(()=>{});
+    if (["create_site","delete_site","save_site_tools","update_site_tool","delete_site_tool","delete_site_tools"].includes(name)) await refreshTools().catch(()=>{});
     return { content: [{ type: "text", text: JSON.stringify(result, null, 2) }] };
   } catch (error) {
     const detail=errorInfo(error);

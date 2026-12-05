@@ -139,6 +139,12 @@ function createScopedToolHandler(packages, recorderProvider = getNetworkRecorder
     if (operation === "delete_tool") return store.deleteTool(siteId, revision, params.name);
     if (operation === "save_auth") return store.saveAuth(siteId, revision, params.auth, params.fixedToken);
     if (operation === "save_guide") return store.saveGuide(siteId, revision, params.guide);
+    if (operation === "capture_clear") {
+      const state = await store.load();
+      const site = state.sites.find(item => item.id === siteId);
+      if (!site) throw new Error("站点不存在");
+      return recorderProvider().clear(site);
+    }
     const names = { capture_start: "start_network_capture", capture_list: "list_network_requests", capture_stop: "stop_network_capture" };
     if (names[operation]) {
       const args = { siteId };
@@ -265,7 +271,7 @@ function createScopedToolHandler(packages, recorderProvider = getNetworkRecorder
     if (analysisRequested) params = { ...params, name: "get_site_context" };
     const genericArgs = parseExploration(params.name, params.arguments);
     const siteId = genericArgs?.siteId || params.arguments?.siteId;
-    const offline = !analysisRequested && ["list_site_tools", "get_site_tool", "get_site_context", "save_site_tools", "update_site_tool"].includes(params.name);
+    const offline = !analysisRequested && ["list_site_tools", "get_site_tool", "get_site_context", "save_site_tools", "update_site_tool", "delete_site_tool", "delete_site_tools"].includes(params.name);
     const site = sites.find(site => site.id === siteId) || (offline ? state.sites.find(site => site.id === siteId) : undefined);
     const accessReady = site ? sites.some(allowed => allowed.id === site.id) : false;
     if (!site) throw new BridgeError("SITE_UNAVAILABLE",analysisRequested
@@ -302,6 +308,14 @@ function createScopedToolHandler(packages, recorderProvider = getNetworkRecorder
         nextAction:"本批已保存，以返回 revision 保存下一批；无需重复读取未变化的页面或认证。不要重复提交本批。",
         message: args.tools.length ? "工具已保存。可立即用 list_site_tools 获取最新定义并通过 call_site_tool 调用，无需等待客户端刷新。" : "站点配置已保存。",
         managementUrl: chrome.runtime.getURL("options.html#site/" + encodeURIComponent(site.id) + "/tools") };
+      if (params.name === "delete_site_tools") {
+        const result = await store.deleteTools(site.id, args.revision, args.names);
+        return { siteId: site.id, ...result, deleted: true, deletedCount: args.names.length, deletedNames: args.names };
+      }
+      if (params.name === "delete_site_tool") {
+        const result = await store.deleteTool(site.id, args.revision, args.name);
+        return { siteId: site.id, ...result, name: args.name, deleted: true };
+      }
       if (params.name === "update_site_tool") {
         const existing = config.tools.find(tool => tool.name === args.name);
         if (!existing) throw new Error("目标工具不存在，请重新读取本站点配置；未创建新工具");

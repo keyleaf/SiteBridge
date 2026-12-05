@@ -37,16 +37,25 @@ const stats = computed(() => [
   <section class="panel">
     <div class="section-heading">
       <h2>{{ t("已连接客户端") }}</h2>
-      <el-button
-        :loading="c.busy.has('reconnect')"
-        @click="
-          c.run('reconnect', async () => {
-            await c.api.runtime.sendMessage({ action: 'reconnect' });
-            await c.refreshStatus();
-          })
-        "
-        >{{ t("检查连接") }}</el-button
-      >
+      <div class="actions">
+        <el-link
+          href="https://github.com/keyleaf/SiteBridge/releases"
+          target="_blank"
+          rel="noopener noreferrer"
+          type="primary"
+          >{{ t("下载本地桥接") }}</el-link
+        >
+        <el-button
+          :loading="c.busy.has('reconnect')"
+          @click="
+            c.run('reconnect', async () => {
+              await c.api.runtime.sendMessage({ action: 'reconnect' });
+              await c.refreshStatus();
+            })
+          "
+          >{{ t("检查连接") }}</el-button
+        >
+      </div>
     </div>
     <el-table :data="clients"
       ><el-table-column prop="name" :label="t('名称')" /><el-table-column

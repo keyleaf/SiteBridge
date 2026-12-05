@@ -42,7 +42,7 @@ export const explorationTools = [
   },
   {
     name: "start_network_capture",
-    description: "开始观察已授权站点所有可访问标签页的后续网络请求（包括已允许扩展访问的无痕页），无需站点包。保留 Chrome 事件原始字段、完整 URL、请求头和请求体（含凭据），不读取响应正文，不自动操作页面。随后在页面打开目标功能或刷新，可发现实际接口。最多保留最近 100 条，10 分钟后自动失效。",
+    description: "开始观察已授权站点所有可访问标签页的后续网络请求（包括已允许扩展访问的无痕页），无需站点包。保留 Chrome 事件原始字段、完整 URL、请求头和请求体（含凭据），不读取响应正文，不自动操作页面。随后在页面打开目标功能或刷新，可发现实际接口。最多保留最近 100 条，10 分钟后自动停止捕获，已有记录保留至手动清空或浏览器会话结束。",
     inputSchema: schema({}),
     annotations: { ...readOnly, readOnlyHint: false },
   },
@@ -51,7 +51,7 @@ export const explorationTools = [
     inputSchema: schema({requestId:{type:"string",minLength:1,description:"按请求 ID 读取单条记录，获取原始字节时优先指定"},format:{type:"string",enum:["readable","raw"],default:"readable"}}), annotations: readOnly,
   },
   {
-    name: "stop_network_capture", description: "停止站点请求捕获。默认同时清空样本和浏览器内临时认证信息；clear=false 时保留到 10 分钟有效期结束。",
+    name: "stop_network_capture", description: "停止站点请求捕获。默认同时清空样本和浏览器内临时认证信息；clear=false 时保留记录至手动清空或浏览器会话结束。",
     inputSchema: schema({ clear: { type: "boolean", default: true } }), annotations: { ...readOnly, readOnlyHint: false },
   },
   {
@@ -76,6 +76,24 @@ export const explorationTools = [
       tool: { type: "object", properties: { hooks: hookSchemaJSON }, additionalProperties: true, description: "修改后的完整工具定义，含 name、description、inputSchema 及 execution 或 request/response。省略 enabled、notes 时保留。" },
     }), required: ["siteId", "revision", "name", "tool"] },
     annotations: { ...readOnly, readOnlyHint: false },
+  },
+  {
+    name: "delete_site_tool",
+    description: "仅在用户明确要求删除时，按工作空间、站点和工具本地名称删除一条工具定义。先用 get_site_tool 核对目标并获取最新 revision。仅修改本地配置，无需网站授权。",
+    inputSchema: { ...schema({
+      name: { type: "string", pattern: "^[a-z][a-z0-9_]*$" },
+      revision: { type: "integer", minimum: 1 },
+    }), required: ["siteId", "name", "revision"] },
+    annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: false },
+  },
+  {
+    name: "delete_site_tools",
+    description: "仅在用户明确要求删除时，批量删除同一站点下指定的本地工具定义。使用 list_site_tools 核对名称和最新 revision；全部名称校验通过后一次性保存。无需网站授权。",
+    inputSchema: { ...schema({
+      names: { type: "array", minItems: 1, uniqueItems: true, items: { type: "string", pattern: "^[a-z][a-z0-9_]*$" } },
+      revision: { type: "integer", minimum: 1 },
+    }), required: ["siteId", "names", "revision"] },
+    annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: false },
   },
 ];
 for (const tool of explorationTools) if (["analyze_site","save_site_tools","update_site_tool"].includes(tool.name)) tool.description += toolModeGuidance + hookToolGuidance;

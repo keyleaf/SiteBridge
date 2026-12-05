@@ -65,6 +65,12 @@ function setLanguage(value) {
         </el-dropdown-menu>
       </template>
     </el-dropdown>
+    <el-link
+      href="https://github.com/keyleaf/SiteBridge"
+      target="_blank"
+      rel="noopener noreferrer"
+      >GitHub</el-link
+    >
   </div>
 </template>
 <style scoped>

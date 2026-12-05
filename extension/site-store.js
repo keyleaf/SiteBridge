@@ -407,7 +407,17 @@ function createScopedSiteStore(apiProvider, definitions) {
       return touchConfig(config);
     })),
     deleteTool: (siteId, revision, name) => serial(() => mutate(siteId, revision, config => {
+      if (!config.tools.some(tool => tool.name === name)) throw new Error("目标工具不存在，请重新读取本站点配置");
       config.tools = config.tools.filter(tool => tool.name !== name);
+      return touchConfig(config);
+    })),
+    deleteTools: (siteId, revision, names) => serial(() => mutate(siteId, revision, config => {
+      const targets = new Set(names);
+      if (!targets.size || targets.size !== names.length) throw new Error("请提供非空且不重复的工具名称");
+      const available = new Set(config.tools.map(tool => tool.name));
+      const missing = names.filter(name => !available.has(name));
+      if (missing.length) throw new Error("目标工具不存在：" + missing.join("、"));
+      config.tools = config.tools.filter(tool => !targets.has(tool.name));
       return touchConfig(config);
     })),
     saveAuth: (siteId, revision, auth, fixedToken) => serial(() => mutate(siteId, revision, config => {

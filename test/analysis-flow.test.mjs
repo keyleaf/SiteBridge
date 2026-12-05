@@ -38,6 +38,25 @@ test('分析证据可复用，分批保存返回确认与新修订，冲突不�
   const before=structuredClone(data);
   await assert.rejects(call('save_site_tools',{revision:3,tools:[{...definition,name:'third_query'},definition]}),error=>errorInfo(error).code==='TOOL_NAME_CONFLICT');assert.deepEqual(data,before);
   await assert.rejects(call('save_site_tools',{revision:1,tools:[]}),error=>errorInfo(error).code==='REVISION_CONFLICT');
+  const target={name:'first_query',revision:3,workspaceId:'default'};
+  await assert.rejects(call('delete_site_tool',{...target,revision:2}),error=>errorInfo(error).code==='REVISION_CONFLICT');
+  data.lockedWorkspaceIds=['default'];
+  await assert.rejects(call('delete_site_tool',target),/请先解锁/);
+  data.lockedWorkspaceIds=[];
+  data.siteItems[0].enabled=false;
+  const deleted=await call('delete_site_tool',target);
+  assert.equal(deleted.deleted,true);
+  assert.equal(deleted.revision,4);
+  assert.deepEqual((await call('list_site_tools')).tools.map(tool=>tool.name),['second_query']);
+  const batch = { workspaceId:'default', revision:4, names:['second_query','third_query'] };
+  await assert.rejects(call('delete_site_tools',batch),/third_query/);
+  assert.equal((await call('list_site_tools')).revision,4);
+  const more = await call('save_site_tools',{revision:4,tools:[{...definition,name:'third_query'}]});
+  const removed = await call('delete_site_tools',{...batch,revision:more.revision});
+  assert.deepEqual(removed.deletedNames,batch.names);
+  assert.equal(removed.revision,more.revision+1);
+  assert.equal((await call('list_site_tools')).total,0);
+  assert.equal(reads,1);
 });
 
 test('结构化错误区分 HTTP、响应格式、网络超时与 Token 缺失，不靠文案猜测',async()=>{

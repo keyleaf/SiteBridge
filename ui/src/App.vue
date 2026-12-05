@@ -23,6 +23,7 @@ import {
   Setting,
   Menu,
   Monitor,
+  Connection,
 } from "@element-plus/icons-vue";
 import { builtinCatalog } from "../../shared/builtin-system.js";
 import { Context, createContext } from "./core/context.js";
@@ -31,6 +32,7 @@ const Workspaces = defineAsyncComponent(() => import("./views/Workspaces.vue"));
 const Sites = defineAsyncComponent(() => import("./views/Sites.vue"));
 const SiteDetail = defineAsyncComponent(() => import("./views/SiteDetail.vue"));
 const ToolsView = defineAsyncComponent(() => import("./views/ToolsView.vue"));
+const Capture = defineAsyncComponent(() => import("./views/Capture.vue"));
 const Settings = defineAsyncComponent(() => import("./views/Settings.vue"));
 const Cloud = defineAsyncComponent(() => import("./views/Cloud.vue"));
 
@@ -42,6 +44,7 @@ const menu = computed(() => [
   ["workspaces", "工作空间", Grid],
   ["sites", "站点管理", Folder],
   ["tools", "站点工具", Tools],
+  ["capture", "接口观察", Connection],
   ["builtin", "内置工具", Menu],
   ["cloud", "云同步", Cloudy],
   ["sharing", "分享", Share],
@@ -64,6 +67,7 @@ const currentComponent = computed(
       site: SiteDetail,
       tools: ToolsView,
       builtin: ToolsView,
+      capture: Capture,
       settings: Settings,
       cloud: Cloud,
       sharing: Cloud,

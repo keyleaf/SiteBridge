@@ -42,6 +42,6 @@ AI 分析由当前客户端完成，内置工具不自行启动模型或授权�
 export function builtinCatalog() {
   return [
     ...managementTools.map(tool => ({ tool, active: true, source: builtinSystem.name, builtin: true, notes: tool.name === "get_site_guide" ? "需授权并启用目标站点" : tool.name === "open_site" ? "仅打开已配置站点；不自动授权、启用或登录" : "", category: "连接与站点" })),
-    ...explorationTools.map(tool => ({ tool, active: true, source: builtinSystem.name, builtin: true, notes: ["save_site_tools", "update_site_tool"].includes(tool.name) ? "保存本地配置无需站点访问授权" : ["list_site_tools","get_site_tool"].includes(tool.name) ? "读取本地工具目录无需站点授权" : tool.name === "get_site_context" ? "读取本地配置无需授权，读取页面信息需授权并启用目标站点" : "需授权并启用目标站点", category: "接口与 AI" })),
+    ...explorationTools.map(tool => ({ tool, active: true, source: builtinSystem.name, builtin: true, notes: ["save_site_tools", "update_site_tool","delete_site_tool","delete_site_tools"].includes(tool.name) ? "保存本地配置无需站点访问授权" : ["list_site_tools","get_site_tool"].includes(tool.name) ? "读取本地工具目录无需站点授权" : tool.name === "get_site_context" ? "读取本地配置无需授权，读取页面信息需授权并启用目标站点" : "需授权并启用目标站点", category: "接口与 AI" })),
   ];
 }

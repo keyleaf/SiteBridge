@@ -118,8 +118,8 @@ export function createNetworkRecorder(api, now = Date.now) {
   async function load() {
     const { networkCaptures = {} } = await api.storage.session.get("networkCaptures");
     for (const [id, capture] of Object.entries(networkCaptures)) {
-      if (capture.expiresAt <= now()) delete networkCaptures[id];
-      else {const key=itemKey({workspaceId:capture.site.workspaceId||'default',id:capture.site.id});if(id!==key){networkCaptures[key]??=capture;delete networkCaptures[id];}}
+      if (capture.expiresAt <= now()) capture.active = false;
+      {const key=itemKey({workspaceId:capture.site.workspaceId||'default',id:capture.site.id});if(id!==key){networkCaptures[key]??=capture;delete networkCaptures[id];}}
     }
     return networkCaptures;
   }
@@ -144,7 +144,7 @@ export function createNetworkRecorder(api, now = Date.now) {
     }
   };
   const summary = (capture,{format="readable",requestId}={}) => capture ? {
-    active: capture.active, startedAt: capture.startedAt, expiresAt: capture.expiresAt,
+    active: capture.active, totalRequests: capture.totalRequests || 0, startedAt: capture.startedAt, expiresAt: capture.expiresAt,
     requests: capture.requests.filter(item=>!requestId||item.requestId===requestId).map(item=>({...item,events:presentEvents(item.events||[],format)})),
     ...(capture.droppedRequests ? {droppedRequests:capture.droppedRequests,retentionNotice:capture.retentionNotice} : {}),
     limits:{maxRequests:100,sessionBytes:captureByteBudget,eventBytes:eventByteBudget},
@@ -175,7 +175,9 @@ export function createNetworkRecorder(api, now = Date.now) {
         const url = new URL(details.url), prefix = new URL(capture.site.baseUrl).pathname.replace(/\/$/, "");
         if (stage === "before") {
           if(!item) {
+            capture.totalRequests = (capture.totalRequests || 0) + 1;
             item = {
+              sequence: capture.totalRequests,
               tabId: details.tabId, incognito: Boolean((await api.tabs.get(details.tabId)).incognito),
               requestId: details.requestId, method: details.method, path: url.pathname.slice(prefix.length) || "/",
               queryParameters: [...new Set(url.searchParams.keys())],
@@ -229,7 +231,7 @@ export function createNetworkRecorder(api, now = Date.now) {
       if (installed) await refreshListeners();
       const captures = await load();
       if (!captures[itemKey({workspaceId:site.workspaceId||"default",id:site.id})] && Object.keys(captures).length >= 4) throw new Error("最多同时保留 4 个站点的捕获记录，请先停止并清空其他站点");
-      captures[itemKey({workspaceId:site.workspaceId||"default",id:site.id})] = { site, active: true, startedAt: now(), expiresAt: now() + ttl, requests: [] };
+      captures[itemKey({workspaceId:site.workspaceId||"default",id:site.id})] = { site, active: true, totalRequests: 0, startedAt: now(), expiresAt: now() + ttl, requests: [] };
       await save(captures);
       return { ...summary(captures[itemKey({workspaceId:site.workspaceId||"default",id:site.id})]), message: "开始捕获后续接口请求。请在本站点任意标签页打开功能或刷新页面（含已允许扩展访问的无痕页），然后读取捕获记录。" };
     }),
@@ -246,6 +248,20 @@ export function createNetworkRecorder(api, now = Date.now) {
       }
       await save(captures);
       return summary(captures[itemKey({workspaceId:site.workspaceId||"default",id:site.id})],options);
+    }),
+    clear: site => serial(async () => {
+      if (!await authorized(site)) throw new Error("捕获标签页不属于已授权站点");
+      const captures = await load();
+      const key = itemKey({workspaceId:site.workspaceId||"default",id:site.id});
+      const capture = captures[key];
+      if (capture) {
+        capture.requests = [];
+        capture.totalRequests = 0;
+        delete capture.droppedRequests;
+        delete capture.retentionNotice;
+      }
+      await save(captures);
+      return summary(captures[key]);
     }),
     stop: (site, clear = true) => serial(async () => {
       const captures = await load();
