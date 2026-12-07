@@ -1,3 +1,5 @@
+import path from "node:path";
+import { createMcpCallLog } from "./mcp-call-log.mjs";
 import { clientPresenceSummary } from "./client-presence.mjs";
 import fs from "node:fs/promises";
 import net from "node:net";
@@ -7,6 +9,7 @@ import { encodeFrame, frameDecoder, maxResponseFrameBytes } from "./frames.mjs";
 
 await fs.mkdir(runtimeDir, { recursive: true, mode: 0o700 });
 await fs.chmod(runtimeDir, 0o700);
+const callLogs = createMcpCallLog(path.join(runtimeDir, "logs"));
 const pending = new Map();
 const connections = new Set();
 const clients = new Map();
@@ -23,6 +26,16 @@ function reply(socket, response) {
 }
 
 const decodeChrome = frameDecoder(response => {
+  if (response.action === "mcp_call_log") {
+    const operations = { start: callLogs.start, finish: callLogs.finish, list: callLogs.list, clear: callLogs.clear, settings: callLogs.settings, configure: callLogs.configure };
+    const operation = operations[response.operation];
+    if (!operation) return;
+    void operation(response.params || {}).then(result => {
+      process.stdout.write(encodeFrame({action:"mcp_call_log_result",id:response.id,result}));
+      if (response.operation !== "list") process.stdout.write(encodeFrame({action:"mcp_call_log_changed"}));
+    }, () => process.stdout.write(encodeFrame({action:"mcp_call_log_result",id:response.id,error:"调用日志文件操作失败"})));
+    return;
+  }
   const item = pending.get(response.id);
   if (!item) return;
   pending.delete(response.id);
@@ -111,7 +124,7 @@ function shutdown() {
   closing = true;
   for (const item of pending.values()) clearTimeout(item.timer);
   for (const socket of connections) socket.destroy();
-  server.close(() => process.exit(0));
+  server.close(() => { void callLogs.close().finally(() => process.exit(0)); });
   process.stdin.destroy();
 }
 process.stdin.on("end", shutdown);

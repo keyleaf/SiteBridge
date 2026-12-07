@@ -32,6 +32,7 @@ const Workspaces = defineAsyncComponent(() => import("./views/Workspaces.vue"));
 const Sites = defineAsyncComponent(() => import("./views/Sites.vue"));
 const SiteDetail = defineAsyncComponent(() => import("./views/SiteDetail.vue"));
 const ToolsView = defineAsyncComponent(() => import("./views/ToolsView.vue"));
+const CallLogs = defineAsyncComponent(() => import("./views/CallLogs.vue"));
 const Capture = defineAsyncComponent(() => import("./views/Capture.vue"));
 const Settings = defineAsyncComponent(() => import("./views/Settings.vue"));
 const Cloud = defineAsyncComponent(() => import("./views/Cloud.vue"));
@@ -44,6 +45,7 @@ const menu = computed(() => [
   ["workspaces", "工作空间", Grid],
   ["sites", "站点管理", Folder],
   ["tools", "站点工具", Tools],
+  ["logs", "调用日志", Monitor],
   ["capture", "接口观察", Connection],
   ["builtin", "内置工具", Menu],
   ["cloud", "云同步", Cloudy],
@@ -68,6 +70,7 @@ const currentComponent = computed(
       tools: ToolsView,
       builtin: ToolsView,
       capture: Capture,
+      logs: CallLogs,
       settings: Settings,
       cloud: Cloud,
       sharing: Cloud,

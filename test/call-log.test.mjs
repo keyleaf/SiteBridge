@@ -1,0 +1,94 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
+import { DatabaseSync } from "node:sqlite";
+import { createMcpCallLog } from "../src/mcp-call-log.mjs";
+
+test("SQLite 调用记录更新、分页筛选、重启恢复和清空", async () => {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), "mcp-log-"));
+  let log = createMcpCallLog(dir);
+  try {
+    const args = {
+      password: "secret",
+      nested: { values: [1, false, "hello"] },
+    };
+    const ids = await Promise.all(
+      Array.from({ length: 55 }, (_, i) =>
+        log.start({
+          tool: "tool_" + i,
+          workspace: "Space",
+          site: "站点",
+          arguments: args,
+        }),
+      ),
+    );
+    await log.finish({
+      id: ids[0],
+      duration: 42,
+      errorCode: "REQUEST_FAILED",
+      phase: "network",
+    });
+    assert.equal((await log.list()).rows.length, 50);
+    assert.equal((await log.list({ offset: 50 })).rows.length, 5);
+    assert.equal((await log.list({ search: "站点" })).total, 55);
+    assert.equal((await log.list({ search: "SPACE" })).total, 55);
+    assert.equal((await log.list({ search: "' OR 1=1 --" })).total, 0);
+    const failed = await log.list({ status: "failed", search: "tool_0" });
+    assert.equal(failed.total, 1);
+    assert.equal(failed.rows[0].duration, 42);
+    assert.deepEqual(failed.rows[0].arguments, args);
+    const connection = new DatabaseSync(failed.file);
+    assert.equal(
+      connection.prepare("SELECT count(*) AS n FROM mcp_calls").get().n,
+      55,
+    );
+    connection.close();
+    await log.close();
+    log = createMcpCallLog(dir);
+    assert.equal((await log.list({ status: "interrupted" })).total, 54);
+    await log.clear();
+    await log.finish({ id: ids[1], duration: 8 });
+    assert.equal((await log.list()).total, 0);
+    const id = await log.start({ tool: "after_clear" });
+    await log.finish({ id, duration: 1 });
+    assert.equal((await log.list()).rows[0].status, "success");
+  } finally {
+    await log.close();
+    await fs.rm(dir, { recursive: true, force: true });
+  }
+});
+
+test("保留天数持久保存，每天首次写入清理，配置修改在下次写入生效", async () => {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), "mcp-log-retention-"));
+  let time = new Date(2026, 11, 7, 12).getTime();
+  let log = createMcpCallLog(dir, { now: () => time });
+  try {
+    assert.equal((await log.settings()).retentionDays, 30);
+    const first = await log.start({ tool: "first" });
+    time += 2 * 86400000;
+    await log.configure({ retentionDays: 1 });
+    await log.start({ tool: "second" });
+    await log.finish({ id: first, duration: 1 });
+    assert.equal((await log.list()).total, 1);
+    await assert.rejects(log.configure({ retentionDays: 0 }));
+    const connection = new DatabaseSync((await log.list()).file);
+    connection.exec("UPDATE mcp_calls SET time=0");
+    connection.close();
+    await log.close();
+    log = createMcpCallLog(dir, { now: () => time });
+    assert.equal((await log.settings()).retentionDays, 1);
+    await log.start({ tool: "same_day" });
+    assert.equal((await log.list()).total, 2);
+    time += 86400000;
+    await log.start({ tool: "next_day" });
+    assert.equal((await log.list()).total, 2);
+    await log.configure({ retentionDays: 2 });
+    await log.start({ tool: "after_config" });
+    assert.equal((await log.list()).total, 3);
+  } finally {
+    await log.close();
+    await fs.rm(dir, { recursive: true, force: true });
+  }
+});
