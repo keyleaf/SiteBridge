@@ -29,7 +29,7 @@ export const toolSchema = z.object({
     contentType: z.enum(["application/json", "application/x-www-form-urlencoded", "text/plain"]).default("application/json"),
   }).strict().optional(),
   response: z.object({
-    format: z.enum(["json", "text", "empty"]).default("json"),
+    format: z.enum(["json", "text", "empty", "image"]).default("json"),
     fields: z.record(z.string(), z.string().regex(/^[a-zA-Z0-9_]+(?:\.[a-zA-Z0-9_]+)*$/)).default({}),
     equals: z.array(z.object({ path: z.string(), parameter: z.string() }).strict()).default([]),
   }).strict().optional(),
@@ -48,6 +48,7 @@ const packageSchema = z.object({
 
 export function validateToolDefinition(tool, auth) {
   compileInputSchema(tool.inputSchema);
+  if(tool.response?.format === "image" && tool.hooks?.afterResponse) throw new Error("图片响应不支持响应后钩子");
   if ("siteId" in (tool.inputSchema.properties||{})) throw new Error("siteId 由框架提供");
   const properties = tool.inputSchema.properties||{};
   if (tool.execution) {

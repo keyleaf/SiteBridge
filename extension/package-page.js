@@ -61,6 +61,28 @@ export async function requestInPage(input) {
     if (response.status === 401 || response.status === 403) return {errorCode:response.status===401?"HTTP_UNAUTHORIZED":"HTTP_FORBIDDEN",phase:"http",httpStatus:response.status,error:"接口返回 HTTP "+response.status+"，请核对认证配置与账号权限，尚不能确定登录是否失效"};
     if (response.status === 404) return {errorCode:"HTTP_NOT_FOUND",phase:"http",httpStatus:404,error:"未找到目标资源，请检查接口版本及查询参数"};
     if (!response.ok) return {errorCode:"HTTP_ERROR",phase:"http",httpStatus:response.status,error:"站点请求失败，HTTP "+response.status};
+    if (format === "image") {
+      const mimeType = (response.headers.get("content-type") || "").split(";")[0].trim().toLowerCase();
+      if (!/^image\/(png|jpeg|gif|webp|bmp)$/.test(mimeType)) return {errorCode:"RESPONSE_FORMAT_ERROR",phase:"response",error:"接口未返回支持的图片类型"};
+      const reader = response.body?.getReader();
+      const chunks = [];
+      let size = 0;
+      if (reader) for (;;) {
+        const {done,value} = await reader.read();
+        if (done) break;
+        size += value.byteLength;
+        if (size > 4 * 1024 * 1024) {
+          await reader.cancel();
+          return {errorCode:"RESPONSE_TOO_LARGE",phase:"response",error:"图片超过 4MiB 限制"};
+        }
+        chunks.push(value);
+      }
+      if (!size) return {errorCode:"RESPONSE_FORMAT_ERROR",phase:"response",error:"图片响应为空"};
+      let binary = "";
+      for (const chunk of chunks) for (let offset=0;offset<chunk.length;offset+=8192)
+        binary += String.fromCharCode(...chunk.subarray(offset,offset+8192));
+      return {result:{image:{mimeType,data:btoa(binary)},status:response.status,ok:true}};
+    }
     const raw = await response.text();
     if (new TextEncoder().encode(raw).length > 512 * 1024) return { error: "响应超过原型支持的 512KB 大小" };
     if (format === "empty" || response.status === 204 || request.method === "HEAD") return { result: { status: response.status } };

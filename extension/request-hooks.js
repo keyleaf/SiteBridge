@@ -54,6 +54,10 @@ export function formatToolResponse(response, definition, args) {
     try {const data=JSON.parse(response.body);reason=String(data.code||data.reason||'')+' '+String(data.message||'');}catch{}
     throw new BridgeError('HTTP_ERROR','HTTP '+response.status+': '+reason,{phase:'http',httpStatus:response.status,outcome:'response_received'});
   }
+  if(definition.format==='image') {
+    if(!response.image) throw new BridgeError('RESPONSE_FORMAT_ERROR','接口未返回图片',{phase:'response'});
+    return {image:response.image,status:response.status};
+  }
   if(definition.format==='empty'||response.status===204)return {status:response.status};
   if(definition.format==='text')return {status:response.status,body:response.body};
   let data;

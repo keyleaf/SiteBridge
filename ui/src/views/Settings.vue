@@ -1,6 +1,7 @@
 <script setup>
 import { inject, ref } from "vue";
 import { ElMessage } from "element-plus";
+import { validateDownloadFolder } from "../../../extension/download-settings.js";
 import { Context } from "../core/context.js";
 const c = inject(Context),
   { t } = c;
@@ -20,7 +21,38 @@ async function saveLogSettings() {
   });
   ElMessage.success(t("已保存"));
 }
+const downloadFolder = ref("");
+const downloadBase = ref("");
+async function loadDownloadSettings() {
+  const saved = await c.api.storage.local.get([
+    "downloadSubdirectory",
+    "downloadBaseDirectory",
+  ]);
+  downloadFolder.value = saved.downloadSubdirectory || "";
+  downloadBase.value = saved.downloadBaseDirectory || "";
+  if (!downloadBase.value && c.permissions.downloads) {
+    const items = await c.api.downloads.search({
+      state: "complete",
+      orderBy: ["-startTime"],
+      limit: 100,
+    });
+    const item = items.find((item) => item.byExtensionId === c.api.runtime.id);
+    if (item && !downloadFolder.value)
+      downloadBase.value = item.filename
+        .replaceAll("\\", "/")
+        .split("/")
+        .slice(0, -1)
+        .join("/");
+  }
+}
+async function saveDownloadSettings() {
+  const folder = validateDownloadFolder(downloadFolder.value);
+  await c.api.storage.local.set({ downloadSubdirectory: folder });
+  ElMessage.success(t("已保存"));
+}
 function selectTab(name) {
+  if (name === "downloads")
+    void c.run("load-download-settings", loadDownloadSettings);
   if (name === "logs" && !logSettingsReady.value)
     void c.run("load-log-settings", loadLogSettings);
 }
@@ -35,6 +67,12 @@ function selectTab(name) {
       <fieldset
         class="form-section"
         v-for="[key, title, label, description] in [
+          [
+            'downloads',
+            '文件下载权限',
+            '允许下载站点文件',
+            '通过 Chrome 下载已授权站点附件，完成后向 AI 返回本地文件路径。',
+          ],
           [
             'cookies',
             'Cookie 读取权限',
@@ -72,6 +110,33 @@ function selectTab(name) {
             }}<br />{{ t("浏览器自动携带 Cookie 无需此权限。") }}</template
           >
         </p>
+      </fieldset>
+    </el-tab-pane>
+    <el-tab-pane :label="t('文件下载')" name="downloads" class="log-settings">
+      <fieldset class="form-section">
+        <legend>{{ t("下载目录") }}</legend>
+        <el-form label-position="top">
+          <el-form-item :label="t('下载目录')">
+            <el-input
+              v-model="downloadFolder"
+              clearable
+              :placeholder="t('子目录，例如：SiteBridge')"
+            >
+              <template #prepend>{{
+                downloadBase
+                  ? downloadBase + "/"
+                  : t("Chrome 默认下载目录") + "/"
+              }}</template>
+            </el-input>
+          </el-form-item>
+          <div class="actions log-settings-actions">
+            <el-button
+              type="primary"
+              @click="c.run('save-download-settings', saveDownloadSettings)"
+              >{{ t("保存") }}</el-button
+            >
+          </div>
+        </el-form>
       </fieldset>
     </el-tab-pane>
     <el-tab-pane :label="t('调用日志')" name="logs" class="log-settings">
@@ -114,8 +179,8 @@ function selectTab(name) {
 </template>
 
 <style scoped>
-.permissions-settings,
-.log-settings {
+.permissions-settings > .form-section,
+.log-settings > .form-section {
   max-width: 680px;
 }
 .log-settings-actions {

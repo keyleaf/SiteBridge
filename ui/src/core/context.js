@@ -35,7 +35,12 @@ export function createContext(api = globalThis.chrome) {
     dirty = ref(false),
     status = ref({}),
     cloudState = ref({ shares: [], subscriptions: [] }),
-    permissions = reactive({ cookies: false, bookmarks: false, tabs: false });
+    permissions = reactive({
+      cookies: false,
+      bookmarks: false,
+      tabs: false,
+      downloads: false,
+    });
   const currentSpace = computed(() =>
       data.value.workspaces.find((w) => w.id === workspaceId.value),
     ),
@@ -191,7 +196,7 @@ export function createContext(api = globalThis.chrome) {
     status.value = values;
   }
   async function refreshPermissions() {
-    for (const name of ["cookies", "bookmarks", "tabs"])
+    for (const name of ["cookies", "bookmarks", "tabs", "downloads"])
       permissions[name] = await api.permissions.contains({
         permissions: [name],
       });

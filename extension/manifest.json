@@ -13,6 +13,7 @@
     "offscreen"
   ],
   "optional_permissions": [
+    "downloads",
     "cookies",
     "bookmarks",
     "tabs"

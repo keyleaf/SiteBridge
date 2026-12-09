@@ -395,6 +395,7 @@ h3 {
 .page-tools,
 .page-builtin,
 .page-site,
+.page-settings,
 .page-sharing {
   display: flex;
   flex-direction: column;

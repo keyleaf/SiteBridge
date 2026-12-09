@@ -25,6 +25,28 @@ export async function requestOnPage(input) {
     });
     stage="response_body";responseStatus=response.status;
     if (!input.deferHttpErrors && [401, 403].includes(response.status)) return {errorCode:response.status===401?"HTTP_UNAUTHORIZED":"HTTP_FORBIDDEN",phase:"http",httpStatus:response.status,error:"接口返回 HTTP "+response.status+"，请核对认证规则、身份及账号权限；不能仅凭此结果断定登录已失效"};
+    if (input.responseFormat === "image" && response.ok) {
+      const mimeType = (response.headers.get("content-type") || "").split(";")[0].trim().toLowerCase();
+      if (!/^image\/(png|jpeg|gif|webp|bmp)$/.test(mimeType)) return {errorCode:"RESPONSE_FORMAT_ERROR",phase:"response",error:"接口未返回支持的图片类型"};
+      const reader = response.body?.getReader();
+      const chunks = [];
+      let size = 0;
+      if (reader) for (;;) {
+        const {done,value} = await reader.read();
+        if (done) break;
+        size += value.byteLength;
+        if (size > 4 * 1024 * 1024) {
+          await reader.cancel();
+          return {errorCode:"RESPONSE_TOO_LARGE",phase:"response",error:"图片超过 4MiB 限制"};
+        }
+        chunks.push(value);
+      }
+      if (!size) return {errorCode:"RESPONSE_FORMAT_ERROR",phase:"response",error:"图片响应为空"};
+      let binary = "";
+      for (const chunk of chunks) for (let offset=0;offset<chunk.length;offset+=8192)
+        binary += String.fromCharCode(...chunk.subarray(offset,offset+8192));
+      return {result:{image:{mimeType,data:btoa(binary)},status:response.status,ok:true}};
+    }
     const reader = response.body?.getReader();
     const decoder = new TextDecoder();
     let bytes = 0, body = "";

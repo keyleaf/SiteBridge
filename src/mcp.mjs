@@ -44,6 +44,10 @@ server.setRequestHandler(CallToolRequestSchema, async request => {
       result = await callBrowser("call_tool", { name, arguments: args });
     }
     if (["create_site","delete_site","save_site_tools","update_site_tool","delete_site_tool","delete_site_tools"].includes(name)) await refreshTools().catch(()=>{});
+    if (result?.image && /^image\/(png|jpeg|gif|webp|bmp)$/.test(result.image.mimeType) && typeof result.image.data === "string") {
+      const {image, ...metadata} = result;
+      return {content:[{type:"text",text:JSON.stringify(metadata,null,2)},{type:"image",mimeType:image.mimeType,data:image.data}]};
+    }
     return { content: [{ type: "text", text: JSON.stringify(result, null, 2) }] };
   } catch (error) {
     const detail=errorInfo(error);

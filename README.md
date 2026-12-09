@@ -110,3 +110,7 @@ npm run test:ui
 管理页的「调用日志」实时显示 MCP 调用摘要，支持搜索工具、工作空间或站点、按结果筛选，以及查看耗时、错误码、阶段和完整调用参数。调用参数按原值明文保存。日志保存于本机 ~/.site-bridge/logs/mcp-calls.sqlite，采用 SQLite 存储，默认保留 30 天，可在设置中调整（1～3650 天）。每天首次写入时清理过期记录，修改保留天数后在下一次写入时按新配置清理。时间与状态查询使用索引，搜索和分页由数据库执行。页面每次读取 50 条，可手动清空。查看日志需要本地桥接连接。
 
 后续工作见 [开发待办](需求草案.md)。
+
+专用 API 工具可将 response.format 设为 image，读取最大 4MiB 的 PNG、JPEG、GIF、WebP 或 BMP。MCP 返回图片内容，支持图片的客户端可直接查看。完整签名附件链接可通过 beforeRequest 校验并设置 request.url，图片响应不支持 afterResponse。
+
+通用附件下载使用 download_site_file（指定站点和完整 URL），随后用 get_download_status 查询 downloadId。Chrome 下载完成后返回本地绝对路径、类型和大小，文件内容不经过 MCP。先在设置中开启文件下载权限。文件保存在 Chrome 配置的下载目录，同名自动区分；状态查询仅限当前浏览器会话内该工作空间、站点发起的下载。

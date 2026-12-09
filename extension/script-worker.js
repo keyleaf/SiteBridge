@@ -23,6 +23,7 @@ export function installScriptWorker(scope) {
           try { send({ kind: "request", id, options }); }
           catch (error) { pending.delete(id); reject(error); }
         }),
+        download: options => ctx.request({capability:"download",options}),
         cookies: Object.freeze({ get: (name, path) => ctx.request({capability:"cookie",name,...(path === undefined ? {} : {path})}) }),
         storage: Object.freeze({ get: (area, key) => ctx.request({capability:"storage",area,key}) }),
         parseHTML: text => {

@@ -1,24 +1,41 @@
 <script setup>
 import ToolLocationCopy from "../components/ToolLocationCopy.vue";
-import { computed, inject, ref } from "vue";
+import { computed, inject, ref, watch } from "vue";
 import { Context } from "../core/context.js";
 import { builtinCatalog } from "../../../shared/builtin-system.js";
 const c = inject(Context),
   { t } = c,
   builtin = computed(() => c.route.value.view === "builtin"),
   search = ref(""),
-  selected = ref(null);
+  selected = ref(null),
+  siteIds = ref([]);
+watch(
+  () => c.workspaceId.value,
+  () => {
+    siteIds.value = [];
+  },
+);
+watch(
+  () => c.sites.value.map((site) => site.id),
+  (ids) => {
+    siteIds.value = siteIds.value.filter((id) => ids.includes(id));
+  },
+);
 const rows = computed(() => {
   const entries = builtin.value
     ? builtinCatalog()
-    : c.sites.value.flatMap((site) =>
-        (c.configs.value[site.id]?.tools || []).map((tool) => ({
-          tool,
-          site,
-          source: site.name,
-          notes: tool.notes || "",
-        })),
-      );
+    : c.sites.value
+        .filter(
+          (site) => !siteIds.value.length || siteIds.value.includes(site.id),
+        )
+        .flatMap((site) =>
+          (c.configs.value[site.id]?.tools || []).map((tool) => ({
+            tool,
+            site,
+            source: site.name,
+            notes: tool.notes || "",
+          })),
+        );
   return entries.filter((entry) =>
     [entry.tool.name, entry.tool.description, entry.notes || ""].some((v) =>
       v.toLowerCase().includes(search.value.toLowerCase()),
@@ -27,12 +44,32 @@ const rows = computed(() => {
 });
 </script>
 <template>
-  <div class="toolbar">
+  <div class="toolbar tools-filter-toolbar">
     <el-input
       v-model="search"
       clearable
       :placeholder="t('搜索工具名称或说明')"
     />
+    <el-select
+      v-if="!builtin"
+      v-model="siteIds"
+      multiple
+      filterable
+      clearable
+      collapse-tags
+      collapse-tags-tooltip
+      :max-collapse-tags="2"
+      :placeholder="t('筛选站点')"
+      :aria-label="t('筛选站点')"
+      style="width: 320px"
+    >
+      <el-option
+        v-for="site in c.sites.value"
+        :key="site.id"
+        :label="site.name"
+        :value="site.id"
+      />
+    </el-select>
   </div>
   <div :class="builtin ? 'tools-layout editor-layout' : 'tools-layout'">
     <el-table
@@ -48,8 +85,7 @@ const rows = computed(() => {
       ><el-table-column :label="t('名称')" min-width="190"
         ><template #default="{ row }"
           ><div class="tool-name-line">
-            <strong>{{ row.tool.name }}</strong
-            ><ToolLocationCopy
+            <strong>{{ row.tool.name }}</strong><ToolLocationCopy
               v-if="!builtin"
               :site="row.site"
               :tool="row.tool"
@@ -95,3 +131,9 @@ const rows = computed(() => {
     />
   </div>
 </template>
+
+<style scoped>
+.tools-filter-toolbar {
+  justify-content: flex-start;
+}
+</style>

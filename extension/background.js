@@ -1,3 +1,4 @@
+import { registerDownloadDirectory } from "./download-settings.js";
 import { createCallLog } from "./call-log.js";
 import { createCloudSync } from './gist-sync.js';
 import {errorInfo} from "../shared/errors.js";
@@ -17,6 +18,7 @@ const handleTool = createDefaultHandler(authorization, store);
 import { getNetworkRecorder } from "./network-recorder.js";
 
 getNetworkRecorder().register().catch(console.error);
+registerDownloadDirectory(chrome);
 
 const hostName = "com.chrome_mcp_bridge.host";
 let port;
