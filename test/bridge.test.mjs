@@ -122,8 +122,10 @@ test("MCP 客户端到 Native Host、扩展处理器及本地 Nacos 接口闭环
     stdio: ["pipe", "pipe", "pipe"],
   });
   let nativeError = "";
+  const callers = [];
   child.stderr.on("data", chunk => { nativeError += chunk; });
   const decode = frameDecoder(async message => {
+    if (message.action !== "list_tools" && message.action !== "client_presence") callers.push(message.client);
     try {
       child.stdin.write(encodeFrame({ id: message.id, result: await handleTool(message.action, message.params) }, maxResponseFrameBytes));
     } catch (error) {
@@ -162,6 +164,10 @@ test("MCP 客户端到 Native Host、扩展处理器及本地 Nacos 接口闭环
   }
   assert.equal(JSON.parse((await call("bridge_status")).content[0].text).connected, true);
   assert.equal(JSON.parse((await call("list_authorized_sites")).content[0].text).sites.length, 1);
+  assert.equal(callers[0].name, "integration-test");
+  assert.equal(callers[0].version, "1.0.0");
+  assert.match(callers[0].sessionId, /^[0-9a-f-]{36}$/);
+  assert.equal(callers[1].sessionId, callers[0].sessionId);
   const bookmarks=await call("search_bookmarks",{q:"Saved Nacos"});assert(!bookmarks.isError,JSON.stringify(bookmarks));assert.equal(JSON.parse(bookmarks.content[0].text).bookmarks[0].url,baseUrl);
   const opened = await call("open_site", {siteId:"test",active:false});
   assert(!opened.isError, JSON.stringify(opened));

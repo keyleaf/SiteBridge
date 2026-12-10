@@ -29,6 +29,10 @@ export function createMcpCallLog(directory, { now = Date.now } = {}) {
           time INTEGER NOT NULL,
           tool TEXT NOT NULL,
           siteToolName TEXT NOT NULL DEFAULT '',
+          clientName TEXT NOT NULL DEFAULT '',
+          clientTitle TEXT NOT NULL DEFAULT '',
+          clientVersion TEXT NOT NULL DEFAULT '',
+          clientSessionId TEXT NOT NULL DEFAULT '',
           errorMessage TEXT,
           nextAction TEXT,
           httpStatus INTEGER,
@@ -88,6 +92,10 @@ export function createMcpCallLog(directory, { now = Date.now } = {}) {
         time: now(),
         tool: text(input.tool),
         siteToolName: text(input.siteToolName),
+        clientName: text(input.clientName),
+        clientTitle: text(input.clientTitle),
+        clientVersion: text(input.clientVersion),
+        clientSessionId: text(input.clientSessionId),
         workspaceId: text(input.workspaceId),
         workspace: text(input.workspace),
         siteId: text(input.siteId),
@@ -115,8 +123,8 @@ export function createMcpCallLog(directory, { now = Date.now } = {}) {
           .prepare(
             `
           INSERT INTO mcp_calls
-            (id,time,tool,workspaceId,workspace,siteId,site,arguments,siteToolName,status,search)
-          VALUES (?,?,?,?,?,?,?,?,?, 'running', ?)
+            (id,time,tool,workspaceId,workspace,siteId,site,arguments,siteToolName,clientName,clientTitle,clientVersion,clientSessionId,status,search)
+          VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?, 'running', ?)
         `,
           )
           .run(
@@ -129,7 +137,11 @@ export function createMcpCallLog(directory, { now = Date.now } = {}) {
             row.site,
             row.arguments,
             row.siteToolName,
-            [row.tool, row.siteToolName, row.workspace, row.site]
+            row.clientName,
+            row.clientTitle,
+            row.clientVersion,
+            row.clientSessionId,
+            [row.tool, row.siteToolName, row.workspace, row.site, row.clientName, row.clientTitle, row.clientVersion, row.clientSessionId]
               .join("\n")
               .toLowerCase(),
           );
@@ -198,7 +210,7 @@ export function createMcpCallLog(directory, { now = Date.now } = {}) {
         const rows = connection
           .prepare(
             `
-          SELECT id,time,tool,siteToolName,workspaceId,workspace,siteId,site,arguments,status,duration,errorCode,phase,errorMessage,nextAction,httpStatus,fields
+          SELECT id,time,tool,siteToolName,clientName,clientTitle,clientVersion,clientSessionId,workspaceId,workspace,siteId,site,arguments,status,duration,errorCode,phase,errorMessage,nextAction,httpStatus,fields
           FROM mcp_calls ${clause} ORDER BY time DESC, sequence DESC LIMIT ? OFFSET ?
         `,
           )

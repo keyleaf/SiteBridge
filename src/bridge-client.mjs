@@ -3,7 +3,7 @@ import net from "node:net";
 import { socketPath } from "./paths.mjs";
 import { encodeFrame, frameDecoder, maxResponseFrameBytes } from "./frames.mjs";
 
-export function callBrowser(action, params = {}) {
+export function callBrowser(action, params = {}, client) {
   return new Promise((resolve, reject) => {
     const socket = net.createConnection(socketPath);
     let settled = false;
@@ -15,7 +15,7 @@ export function callBrowser(action, params = {}) {
       else resolve(result);
     }
     socket.setTimeout(20000, () => finish(new BridgeError("BRIDGE_TIMEOUT","浏览器响应超时，请检查扩展连接",{phase:"transport",outcome:"unknown",nextAction:"先核对保存或业务执行结果，不盲目重试"})));
-    socket.on("connect", () => socket.write(encodeFrame({ action, params })));
+    socket.on("connect", () => socket.write(encodeFrame({ action, params, client })));
     const decode = frameDecoder(response => {
       if (response.error) finish(new BridgeError(response.errorDetails?.code||"TOOL_ERROR",response.errorDetails?.message||response.error,response.errorDetails||{}));
       else finish(null, response.result);

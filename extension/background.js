@@ -65,7 +65,7 @@ function connect() {
       const started = performance.now();
       let logId;
       if (message.action !== "list_tools") {
-        try { logId = await callLog.begin(message.action, message.params); }
+        try { logId = await callLog.begin(message.action, message.params, message.client); }
         catch (error) { console.error("Call log write failed", error); }
       }
       try {

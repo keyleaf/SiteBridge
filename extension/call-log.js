@@ -1,7 +1,7 @@
 import { errorInfo } from "../shared/errors.js";
 
 export function createCallLog(request, directory) {
-  async function begin(action, params = {}) {
+  async function begin(action, params = {}, client = {}) {
     const state = await directory();
     const requested =
       params.workspaceId ?? params.arguments?.workspaceId ?? params.workspace;
@@ -38,6 +38,10 @@ export function createCallLog(request, directory) {
         action === "call_tool" && params.name === "call_site_tool"
           ? String(params.arguments?.name || "").slice(0, 200)
           : "",
+      clientName: client.name,
+      clientTitle: client.title,
+      clientVersion: client.version,
+      clientSessionId: client.sessionId,
       workspaceId: space?.id || "",
       workspace: space?.name || "",
       siteId: site?.id || "",

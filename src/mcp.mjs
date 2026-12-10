@@ -1,4 +1,5 @@
 import { version } from "../shared/version.js";
+import { randomUUID } from "node:crypto";
 import { registerClientPresence } from "./client-presence.mjs";
 import {errorInfo} from "../shared/errors.js";
 import { Server } from "@modelcontextprotocol/sdk/server/index.js";
@@ -13,6 +14,11 @@ const server = new Server({ name: "site-bridge", version }, {
   capabilities: { tools: { listChanged: true } },
 });
 const fixedTools = managementTools;
+const clientSessionId = randomUUID();
+function caller() {
+  const info = server.getClientVersion();
+  return { name: info?.name, title: info?.title, version: info?.version, sessionId: clientSessionId };
+}
 let signature;
 async function getTools() {
   const { tools, managementTools } = await callBrowser("list_tools");
@@ -38,10 +44,10 @@ server.setRequestHandler(CallToolRequestSchema, async request => {
     if (fixed) {
       const params = z.fromJSONSchema(fixed.inputSchema).parse(args);
       const actions = { search_bookmarks:"search_bookmarks", bridge_status: "status", list_authorized_sites: "list_sites", list_site_groups:"list_groups", get_site_guide: "get_site_guide", create_site: "create_site", delete_site: "delete_site", update_site:"update_site", open_site: "open_site" };
-      result = await callBrowser(actions[name], params);
+      result = await callBrowser(actions[name], params, caller());
     } else {
       // 业务工具由扩展中的当前站点包校验和执行，MCP 主体不保存业务接口。
-      result = await callBrowser("call_tool", { name, arguments: args });
+      result = await callBrowser("call_tool", { name, arguments: args }, caller());
     }
     if (["create_site","delete_site","save_site_tools","update_site_tool","delete_site_tool","delete_site_tools"].includes(name)) await refreshTools().catch(()=>{});
     if (result?.image && /^image\/(png|jpeg|gif|webp|bmp)$/.test(result.image.mimeType) && typeof result.image.data === "string") {

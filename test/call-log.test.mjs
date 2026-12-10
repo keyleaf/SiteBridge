@@ -5,6 +5,34 @@ import os from "node:os";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { createMcpCallLog } from "../src/mcp-call-log.mjs";
+import { createCallLog } from "../extension/call-log.js";
+
+test("调用方身份独立于业务参数保存、检索并在重启后保留", async () => {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), "mcp-log-caller-"));
+  let log = createMcpCallLog(dir);
+  const caller = { name: "opencode", title: "OpenCode", version: "1.2.3", sessionId: "session-a" };
+  const args = { name: "query", clientName: "business-value" };
+  try {
+    const writer = createCallLog((operation, row) => log[operation](row), async () => ({ workspaces: [], siteItems: [] }));
+    await writer.begin("call_tool", { name: "call_site_tool", arguments: args }, caller);
+    await writer.begin("status", {}, { ...caller, sessionId: "session-b" });
+    await writer.begin("status");
+    assert.equal((await log.list({ search: "OPENCODE" })).total, 2);
+    assert.equal((await log.list({ search: "session-b" })).total, 1);
+    await log.close();
+    log = createMcpCallLog(dir);
+    const { rows } = await log.list({ search: "session-a" });
+    assert.equal(rows[0].clientName, caller.name);
+    assert.equal(rows[0].clientTitle, caller.title);
+    assert.equal(rows[0].clientVersion, caller.version);
+    assert.equal(rows[0].clientSessionId, caller.sessionId);
+    assert.deepEqual(rows[0].arguments, args);
+    assert.equal((await log.list()).rows.find(row => !row.clientName).clientSessionId, "");
+  } finally {
+    await log.close();
+    await fs.rm(dir, { recursive: true, force: true });
+  }
+});
 
 test("SQLite 调用记录更新、分页筛选、重启恢复和清空", async () => {
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), "mcp-log-"));
