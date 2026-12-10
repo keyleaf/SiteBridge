@@ -34,6 +34,10 @@ export function createCallLog(request, directory) {
         action === "call_tool"
           ? String(params.name || "").slice(0, 200)
           : names[action] || action,
+      siteToolName:
+        action === "call_tool" && params.name === "call_site_tool"
+          ? String(params.arguments?.name || "").slice(0, 200)
+          : "",
       workspaceId: space?.id || "",
       workspace: space?.name || "",
       siteId: site?.id || "",
@@ -55,13 +59,11 @@ export function createCallLog(request, directory) {
             nextAction: String(detail.nextAction || "").slice(0, 2000),
             httpStatus: detail.httpStatus,
             fields:
-              error.issues
-                ?.slice(0, 20)
-                .map((issue) => ({
-                  path: issue.path,
-                  message: issue.message,
-                  keyword: issue.code,
-                })) ||
+              error.issues?.slice(0, 20).map((issue) => ({
+                path: issue.path,
+                message: issue.message,
+                keyword: issue.code,
+              })) ||
               detail.fields ||
               [],
             errorCode: /^[A-Z_]{1,80}$/.test(error.code || "")

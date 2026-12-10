@@ -108,9 +108,9 @@ async function clear() {
       <span class="muted">{{ t("日志总数") }} {{ total }}</span>
     </div>
     <el-button
-      :disabled="!total || !!error"
+      :disabled="c.busy.has('clear-call-logs')"
       @click="c.run('clear-call-logs', clear)"
-      >{{ t("清空") }}</el-button
+      >{{ t("清空日志") }}</el-button
     >
   </div>
   <el-alert v-if="error" :title="error" type="warning" :closable="false" />
@@ -133,6 +133,14 @@ async function clear() {
         min-width="180"
         show-overflow-tooltip
       />
+      <el-table-column
+        prop="siteToolName"
+        :label="t('站点工具')"
+        min-width="190"
+        show-overflow-tooltip
+      >
+        <template #default="{ row }">{{ row.siteToolName || "—" }}</template>
+      </el-table-column>
       <el-table-column
         prop="workspace"
         :label="t('工作空间')"
@@ -172,6 +180,9 @@ async function clear() {
       <el-descriptions v-if="selected" :column="1" border>
         <el-descriptions-item :label="t('工具')">{{
           selected.tool
+        }}</el-descriptions-item>
+        <el-descriptions-item :label="t('站点工具')">{{
+          selected.siteToolName || "—"
         }}</el-descriptions-item>
         <el-descriptions-item :label="t('时间')">{{
           timeText(selected.time)

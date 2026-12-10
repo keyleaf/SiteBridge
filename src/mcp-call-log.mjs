@@ -28,6 +28,11 @@ export function createMcpCallLog(directory, { now = Date.now } = {}) {
           id TEXT NOT NULL UNIQUE,
           time INTEGER NOT NULL,
           tool TEXT NOT NULL,
+          siteToolName TEXT NOT NULL DEFAULT '',
+          errorMessage TEXT,
+          nextAction TEXT,
+          httpStatus INTEGER,
+          fields TEXT,
           workspaceId TEXT NOT NULL,
           workspace TEXT NOT NULL,
           siteId TEXT NOT NULL,
@@ -43,23 +48,6 @@ export function createMcpCallLog(directory, { now = Date.now } = {}) {
         CREATE INDEX IF NOT EXISTS mcp_calls_status_time ON mcp_calls(status, time DESC, sequence DESC);
         UPDATE mcp_calls SET status = 'interrupted' WHERE status = 'running';
       `);
-      const columns = new Set(
-        connection
-          .prepare("PRAGMA table_info(mcp_calls)")
-          .all()
-          .map((column) => column.name),
-      );
-      for (const [name, type] of [
-        ["errorMessage", "TEXT"],
-        ["nextAction", "TEXT"],
-        ["httpStatus", "INTEGER"],
-        ["fields", "TEXT"],
-      ]) {
-        if (!columns.has(name))
-          connection.exec(
-            "ALTER TABLE mcp_calls ADD COLUMN " + name + " " + type,
-          );
-      }
       ({ retentionDays, cleanupDay } = connection
         .prepare(
           "SELECT retentionDays,cleanupDay FROM mcp_log_settings WHERE id=1",
@@ -99,6 +87,7 @@ export function createMcpCallLog(directory, { now = Date.now } = {}) {
         id: randomUUID(),
         time: now(),
         tool: text(input.tool),
+        siteToolName: text(input.siteToolName),
         workspaceId: text(input.workspaceId),
         workspace: text(input.workspace),
         siteId: text(input.siteId),
@@ -126,8 +115,8 @@ export function createMcpCallLog(directory, { now = Date.now } = {}) {
           .prepare(
             `
           INSERT INTO mcp_calls
-            (id,time,tool,workspaceId,workspace,siteId,site,arguments,status,search)
-          VALUES (?,?,?,?,?,?,?,?, 'running', ?)
+            (id,time,tool,workspaceId,workspace,siteId,site,arguments,siteToolName,status,search)
+          VALUES (?,?,?,?,?,?,?,?,?, 'running', ?)
         `,
           )
           .run(
@@ -139,7 +128,10 @@ export function createMcpCallLog(directory, { now = Date.now } = {}) {
             row.siteId,
             row.site,
             row.arguments,
-            [row.tool, row.workspace, row.site].join("\n").toLowerCase(),
+            row.siteToolName,
+            [row.tool, row.siteToolName, row.workspace, row.site]
+              .join("\n")
+              .toLowerCase(),
           );
       });
       if (cleaned) cleanupDay = today;
@@ -206,7 +198,7 @@ export function createMcpCallLog(directory, { now = Date.now } = {}) {
         const rows = connection
           .prepare(
             `
-          SELECT id,time,tool,workspaceId,workspace,siteId,site,arguments,status,duration,errorCode,phase,errorMessage,nextAction,httpStatus,fields
+          SELECT id,time,tool,siteToolName,workspaceId,workspace,siteId,site,arguments,status,duration,errorCode,phase,errorMessage,nextAction,httpStatus,fields
           FROM mcp_calls ${clause} ORDER BY time DESC, sequence DESC LIMIT ? OFFSET ?
         `,
           )
@@ -242,7 +234,10 @@ export function createMcpCallLog(directory, { now = Date.now } = {}) {
       return { retentionDays, file };
     },
     async clear() {
-      db().exec("DELETE FROM mcp_calls; PRAGMA incremental_vacuum;");
+      db().exec("DROP TABLE mcp_calls;");
+      database.close();
+      database = undefined;
+      db().exec("PRAGMA incremental_vacuum;");
       return { cleared: true };
     },
     async close() {

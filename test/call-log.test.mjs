@@ -29,7 +29,10 @@ test("SQLite 调用记录更新、分页筛选、重启恢复和清空", async (
       duration: 42,
       errorCode: "REQUEST_FAILED",
       phase: "network",
-      errorMessage:"接口返回 HTTP 403",nextAction:"检查权限",httpStatus:403,fields:["taskUuid"],
+      errorMessage: "接口返回 HTTP 403",
+      nextAction: "检查权限",
+      httpStatus: 403,
+      fields: ["taskUuid"],
     });
     assert.equal((await log.list()).rows.length, 50);
     assert.equal((await log.list({ offset: 50 })).rows.length, 5);
@@ -39,9 +42,9 @@ test("SQLite 调用记录更新、分页筛选、重启恢复和清空", async (
     const failed = await log.list({ status: "failed", search: "tool_0" });
     assert.equal(failed.total, 1);
     assert.equal(failed.rows[0].duration, 42);
-    assert.equal(failed.rows[0].errorMessage,"接口返回 HTTP 403");
-    assert.equal(failed.rows[0].httpStatus,403);
-    assert.deepEqual(failed.rows[0].fields,["taskUuid"]);
+    assert.equal(failed.rows[0].errorMessage, "接口返回 HTTP 403");
+    assert.equal(failed.rows[0].httpStatus, 403);
+    assert.deepEqual(failed.rows[0].fields, ["taskUuid"]);
     assert.deepEqual(failed.rows[0].arguments, args);
     const connection = new DatabaseSync(failed.file);
     assert.equal(
@@ -91,6 +94,34 @@ test("保留天数持久保存，每天首次写入清理，配置修改在下�
     await log.configure({ retentionDays: 2 });
     await log.start({ tool: "after_config" });
     assert.equal((await log.list()).total, 3);
+  } finally {
+    await log.close();
+    await fs.rm(dir, { recursive: true, force: true });
+  }
+});
+
+test("站点工具独立检索与清空，不回填历史参数", async () => {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), "mcp-log-tools-"));
+  const log = createMcpCallLog(dir);
+  try {
+    await log.start({
+      tool: "call_site_tool",
+      siteToolName: "download_build_artifact",
+      arguments: { name: "download_build_artifact" },
+    });
+    await log.start({
+      tool: "call_site_tool",
+      arguments: { name: "old_tool" },
+    });
+    const result = await log.list({ search: "download_build_artifact" });
+    assert.equal(result.total, 1);
+    assert.equal(result.rows[0].tool, "call_site_tool");
+    assert.equal(result.rows[0].siteToolName, "download_build_artifact");
+    assert.equal((await log.list({ search: "old_tool" })).total, 0);
+    await log.configure({ retentionDays: 7 });
+    await log.clear();
+    assert.equal((await log.list()).total, 0);
+    assert.equal((await log.settings()).retentionDays, 7);
   } finally {
     await log.close();
     await fs.rm(dir, { recursive: true, force: true });

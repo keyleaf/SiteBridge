@@ -396,6 +396,7 @@ export default {
   "失败原因": "Failure reason",
   "处理建议": "Suggested action",
   "参数问题": "Argument issues",
+  "清空日志": "Clear logs",
   "调用日志": "Call logs",
   "执行中": "Running",
   "成功": "Success",
