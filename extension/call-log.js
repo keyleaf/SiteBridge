@@ -1,3 +1,5 @@
+import { errorInfo } from "../shared/errors.js";
+
 export function createCallLog(request, directory) {
   async function begin(action, params = {}) {
     const state = await directory();
@@ -43,11 +45,25 @@ export function createCallLog(request, directory) {
     return request("start", row);
   }
   function finish(id, duration, error) {
+    const detail = error ? errorInfo(error) : undefined;
     return request("finish", {
       id,
       duration,
       ...(error
         ? {
+            errorMessage: String(detail.message || "").slice(0, 8000),
+            nextAction: String(detail.nextAction || "").slice(0, 2000),
+            httpStatus: detail.httpStatus,
+            fields:
+              error.issues
+                ?.slice(0, 20)
+                .map((issue) => ({
+                  path: issue.path,
+                  message: issue.message,
+                  keyword: issue.code,
+                })) ||
+              detail.fields ||
+              [],
             errorCode: /^[A-Z_]{1,80}$/.test(error.code || "")
               ? error.code
               : "TOOL_ERROR",

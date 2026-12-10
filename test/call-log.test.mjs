@@ -29,6 +29,7 @@ test("SQLite 调用记录更新、分页筛选、重启恢复和清空", async (
       duration: 42,
       errorCode: "REQUEST_FAILED",
       phase: "network",
+      errorMessage:"接口返回 HTTP 403",nextAction:"检查权限",httpStatus:403,fields:["taskUuid"],
     });
     assert.equal((await log.list()).rows.length, 50);
     assert.equal((await log.list({ offset: 50 })).rows.length, 5);
@@ -38,6 +39,9 @@ test("SQLite 调用记录更新、分页筛选、重启恢复和清空", async (
     const failed = await log.list({ status: "failed", search: "tool_0" });
     assert.equal(failed.total, 1);
     assert.equal(failed.rows[0].duration, 42);
+    assert.equal(failed.rows[0].errorMessage,"接口返回 HTTP 403");
+    assert.equal(failed.rows[0].httpStatus,403);
+    assert.deepEqual(failed.rows[0].fields,["taskUuid"]);
     assert.deepEqual(failed.rows[0].arguments, args);
     const connection = new DatabaseSync(failed.file);
     assert.equal(

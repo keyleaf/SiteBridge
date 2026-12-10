@@ -144,7 +144,9 @@ async function clear() {
         :label="t('站点')"
         min-width="120"
         show-overflow-tooltip
-      />
+      >
+        <template #default="{ row }">{{ row.site || "—" }}</template>
+      </el-table-column>
       <el-table-column :label="t('状态')" width="90"
         ><template #default="{ row }"
           ><el-tag
@@ -198,6 +200,27 @@ async function clear() {
         <el-descriptions-item v-if="selected.phase" :label="t('阶段')">{{
           selected.phase
         }}</el-descriptions-item>
+        <el-descriptions-item
+          v-if="selected.errorMessage"
+          :label="t('失败原因')"
+          >{{ selected.errorMessage }}</el-descriptions-item
+        >
+        <el-descriptions-item v-if="selected.httpStatus" label="HTTP">{{
+          selected.httpStatus
+        }}</el-descriptions-item>
+        <el-descriptions-item
+          v-if="selected.nextAction"
+          :label="t('处理建议')"
+          >{{ selected.nextAction }}</el-descriptions-item
+        >
+        <el-descriptions-item
+          v-if="selected.fields?.length"
+          :label="t('参数问题')"
+        >
+          <pre style="white-space: pre-wrap; overflow-wrap: anywhere">{{
+            JSON.stringify(selected.fields, null, 2)
+          }}</pre>
+        </el-descriptions-item>
       </el-descriptions>
       <template v-if="selected">
         <h3>{{ t("调用参数") }}</h3>

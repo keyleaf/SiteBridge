@@ -10,12 +10,6 @@ const schema = properties => ({ type: "object", properties: { siteId, workspaceI
 const readOnly = { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true };
 export const explorationTools = [
   {
-    name:"download_site_file",
-    description:"通过 Chrome 原生下载已授权站点文件，传完整有效 URL（保留签名查询参数）。复用 Cookie 和本站认证规则，需设置中开启文件下载权限。返回 downloadId，随后调用 get_download_status 取得完成状态及本地绝对 path。文件由 Chrome 写入下载目录，不把文件内容放入 MCP。只支持 GET，不自动重试；签名过期需重新获取。重定向遵循 Chrome 下载行为，目标权限由 Chrome 检查。",
-    inputSchema:{...schema({url:{type:"string",minLength:1,maxLength:16000}}),required:["siteId","url"]},
-    annotations:{...readOnly,readOnlyHint:false,idempotentHint:false},
-  },
-  {
     name:"get_download_status",
     description:"查询本次浏览器会话由本站点发起的 Chrome 下载。complete 时返回本地绝对 path、大小和类型，AI 可用本地图片、Office 或 ZIP 工具读取。in_progress 时稍后再查，不重新下载；interrupted 时报告错误，不自动重试。不自动打开或执行文件。",
     inputSchema:{...schema({downloadId:{type:"integer",minimum:0}}),required:["siteId","downloadId"]},

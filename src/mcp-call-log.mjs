@@ -43,6 +43,23 @@ export function createMcpCallLog(directory, { now = Date.now } = {}) {
         CREATE INDEX IF NOT EXISTS mcp_calls_status_time ON mcp_calls(status, time DESC, sequence DESC);
         UPDATE mcp_calls SET status = 'interrupted' WHERE status = 'running';
       `);
+      const columns = new Set(
+        connection
+          .prepare("PRAGMA table_info(mcp_calls)")
+          .all()
+          .map((column) => column.name),
+      );
+      for (const [name, type] of [
+        ["errorMessage", "TEXT"],
+        ["nextAction", "TEXT"],
+        ["httpStatus", "INTEGER"],
+        ["fields", "TEXT"],
+      ]) {
+        if (!columns.has(name))
+          connection.exec(
+            "ALTER TABLE mcp_calls ADD COLUMN " + name + " " + type,
+          );
+      }
       ({ retentionDays, cleanupDay } = connection
         .prepare(
           "SELECT retentionDays,cleanupDay FROM mcp_log_settings WHERE id=1",
@@ -128,11 +145,20 @@ export function createMcpCallLog(directory, { now = Date.now } = {}) {
       if (cleaned) cleanupDay = today;
       return row.id;
     },
-    async finish({ id, duration, errorCode, phase }) {
+    async finish({
+      id,
+      duration,
+      errorCode,
+      phase,
+      errorMessage,
+      nextAction,
+      httpStatus,
+      fields,
+    }) {
       db()
         .prepare(
           `
-        UPDATE mcp_calls SET status=?, duration=?, errorCode=?, phase=?
+        UPDATE mcp_calls SET status=?, duration=?, errorCode=?, phase=?, errorMessage=?, nextAction=?, httpStatus=?, fields=?
         WHERE id=? AND status='running'
       `,
         )
@@ -149,6 +175,10 @@ export function createMcpCallLog(directory, { now = Date.now } = {}) {
               ? phase
               : "unknown"
             : null,
+          errorCode ? String(errorMessage || "").slice(0, 8000) : null,
+          errorCode ? String(nextAction || "").slice(0, 2000) : null,
+          Number.isInteger(httpStatus) ? httpStatus : null,
+          errorCode ? JSON.stringify(fields || []) : null,
           id,
         );
     },
@@ -176,7 +206,7 @@ export function createMcpCallLog(directory, { now = Date.now } = {}) {
         const rows = connection
           .prepare(
             `
-          SELECT id,time,tool,workspaceId,workspace,siteId,site,arguments,status,duration,errorCode,phase
+          SELECT id,time,tool,workspaceId,workspace,siteId,site,arguments,status,duration,errorCode,phase,errorMessage,nextAction,httpStatus,fields
           FROM mcp_calls ${clause} ORDER BY time DESC, sequence DESC LIMIT ? OFFSET ?
         `,
           )
@@ -184,6 +214,7 @@ export function createMcpCallLog(directory, { now = Date.now } = {}) {
           .map((row) => ({
             ...row,
             arguments: JSON.parse(row.arguments),
+            fields: row.fields ? JSON.parse(row.fields) : [],
             ...(row.duration === null ? { duration: undefined } : {}),
           }));
         return { rows, total, directory, file };

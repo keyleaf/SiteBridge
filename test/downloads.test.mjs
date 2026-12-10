@@ -14,6 +14,13 @@ test("Chrome 下载返回任务与完成路径，限制站点和会话归属",as
  await assert.rejects(downloads.status({...site,workspaceId:"other"},7));
  await assert.rejects(downloads.start(site,"https://elsewhere.test/file"));
  await assert.rejects(downloads.start(site,"https://example.test/app/%2e%2e/file"));
+ await downloads.start(site,"https://example.test/app/export",{"Content-Type":"application/json"},{method:"POST",body:'{"ids":[1]}',filename:"report.zip"});
+ assert.equal(options.method,"POST");
+ assert.equal(options.body,'{"ids":[1]}');
+ assert.equal(options.filename,"report.zip");
+ await assert.rejects(downloads.start(site,"https://example.test/app/file",{}, {method:"GET",body:"bad"}));
+ await assert.rejects(downloads.start(site,"https://example.test/app/file",{}, {filename:"../bad"}));
+ await assert.rejects(downloads.start(site,"https://example.test/app/file",{"Cookie":"secret"}));
  api.permissions.contains=async()=>false;
  await assert.rejects(downloads.start(site,"https://example.test/app/file"));
 });

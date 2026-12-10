@@ -113,4 +113,8 @@ npm run test:ui
 
 专用 API 工具可将 response.format 设为 image，读取最大 4MiB 的 PNG、JPEG、GIF、WebP 或 BMP。MCP 返回图片内容，支持图片的客户端可直接查看。完整签名附件链接可通过 beforeRequest 校验并设置 request.url，图片响应不支持 afterResponse。
 
-通用附件下载使用 download_site_file（指定站点和完整 URL），随后用 get_download_status 查询 downloadId。Chrome 下载完成后返回本地绝对路径、类型和大小，文件内容不经过 MCP。先在设置中开启文件下载权限。文件保存在 Chrome 配置的下载目录，同名自动区分；状态查询仅限当前浏览器会话内该工作空间、站点发起的下载。
+站点脚本通过 ctx.download({url}) 发起附件下载，随后用 get_download_status 查询 downloadId。Chrome 下载完成后返回本地绝对路径、类型和大小，文件内容不经过 MCP。先在设置中开启文件下载权限。文件保存在 Chrome 配置的下载目录，同名自动区分；状态查询仅限当前浏览器会话内该工作空间、站点发起的下载。
+
+下载脚本接口为 ctx.download({url,method?,headers?,body?,filename?})。method 支持 GET/POST，body 为已序列化字符串，filename 为不含目录的建议文件名；下载目录使用设置中的子目录。URL 和请求头经过站点范围校验，不能手动设置 Cookie、Referer 等浏览器受限头。API 工具可用 response.format:file，允许 beforeRequest，文件响应不能配置 afterResponse。Chrome 处理重定向和安全拦截，返回 interrupted 时查询错误并报告，不自动重试。
+
+调用日志失败详情包括错误说明、HTTP 状态（若可用）、参数校验位置和处理建议，保留完整调用参数；加密暂未启用。

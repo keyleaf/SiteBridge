@@ -1,3 +1,5 @@
+import { validateFinalRequest } from "./request-hooks.js";
+import { validateDownloadFolder } from "./download-settings.js";
 import { matchesSite } from "./site-config.js";
 
 function validateUrl(site, value) {
@@ -44,15 +46,41 @@ export function createDownloads(api) {
     };
   }
   return {
-    async start(site, url, headers = {}) {
+    async start(site, url, headers = {}, options = {}) {
       if (!(await api.permissions.contains({ permissions: ["downloads"] })))
         throw new Error("请先在设置中开启文件下载权限");
       const endpoint = validateUrl(site, url);
+      const method = options.method || "GET";
+      if (!["GET", "POST"].includes(method))
+        throw new Error("下载只支持 GET 或 POST");
+      if (options.body !== undefined && typeof options.body !== "string")
+        throw new Error("下载请求体必须为字符串");
+      if (method === "GET" && options.body !== undefined)
+        throw new Error("GET 下载不能包含请求体");
+      const final = validateFinalRequest(site.baseUrl, {
+        url: endpoint,
+        method,
+        headers,
+        body: options.body ?? null,
+        timeoutMs: 12000,
+      });
+      if (
+        options.filename !== undefined &&
+        (!options.filename || /[\\/]/.test(options.filename))
+      )
+        throw new Error("建议文件名不能含目录");
+      if (options.filename !== undefined)
+        validateDownloadFolder(options.filename);
       const id = await api.downloads.download({
         url: endpoint,
+        method,
+        ...(options.body === undefined ? {} : { body: options.body }),
+        ...(options.filename === undefined
+          ? {}
+          : { filename: options.filename }),
         saveAs: false,
         conflictAction: "uniquify",
-        headers: Object.entries(headers).map(([name, value]) => ({
+        headers: Object.entries(final.headers).map(([name, value]) => ({
           name,
           value,
         })),
