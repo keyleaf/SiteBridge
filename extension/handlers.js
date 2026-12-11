@@ -243,13 +243,12 @@ function createScopedToolHandler(packages, recorderProvider = getNetworkRecorder
     if (action === "list_sites") {
       const args=z.fromJSONSchema(managementTools.find(tool=>tool.name==="list_authorized_sites").inputSchema).parse(params);
       const q=args.q.toLocaleLowerCase();
-      if (args.workspace !== undefined && args.allWorkspaces) throw new Error("请选择单个工作空间或跨空间搜索");
-      const space = findWorkspace(state,args.workspace);
-      const matches=sites.filter(site=>(args.allWorkspaces||site.workspaceId===space?.id)&&(args.groupId===undefined||site.groupId===args.groupId)&&[site.name,site.baseUrl,state.configs[site.id].guide,groupName(site.groupId)].some(value=>value.toLocaleLowerCase().includes(q)));
+      const space = findWorkspace(state,args.workspaceId);
+      const matches=sites.filter(site=>(site.workspaceId===space?.id)&&(args.groupId===undefined||site.groupId===args.groupId)&&[site.name,site.baseUrl,state.configs[site.id].guide,groupName(site.groupId)].some(value=>value.toLocaleLowerCase().includes(q)));
       const page=matches.slice(args.offset,args.offset+args.limit);
-      return {workspace:args.allWorkspaces ? null : space ?? null, defaultWorkspaceId:state.defaultWorkspaceId,
-        ...(!matches.length && args.workspace === undefined ? {workspaces:state.workspaces} : {}),
-        ...(!matches.length ? {nextAction: !state.workspaces.length ? "请先创建工作空间" : args.workspace === undefined && !args.allWorkspaces ? "可明确指定工作空间或用 allWorkspaces=true 搜索候选" : "没有匹配站点"} : {}),
+      return {workspace:space ?? null, defaultWorkspaceId:state.defaultWorkspaceId,
+        ...(!matches.length && args.workspaceId === undefined ? {workspaces:state.workspaces} : {}),
+        ...(!matches.length ? {nextAction: !state.workspaces.length ? "请先创建工作空间" : args.workspaceId === undefined ? "可指定 workspaceId 或用 search_authorized_sites 跨空间搜索候选" : "没有匹配站点"} : {}),
         total:matches.length,offset:args.offset,limit:args.limit,hasMore:args.offset+page.length<matches.length,sites:page.map(site=>{
         const config=state.configs[site.id];
         return {siteId:site.id,name:site.name,baseUrl:site.baseUrl,workspaceId:site.workspaceId,workspaceName:state.workspaces.find(space=>space.id===site.workspaceId)?.name,groupId:site.groupId||"",groupName:groupName(site.groupId),revision:config.revision,purpose:config.guide.slice(0,160),toolCount:config.tools.length,enabledToolCount:config.tools.filter(tool=>tool.enabled).length};
@@ -549,15 +548,18 @@ export function createToolHandler(packages,recorderProvider=getNetworkRecorder,h
       const states=state.workspaces.map(w=>{const sites=state.sites.filter(site=>site.workspaceId===w.id);return {id:w.id,data:{allowedSiteIds:sites.filter(site=>site.enabled&&permissions.get(permissionPattern(site.baseUrl))).map(site=>site.id),fixedTokenConfigured:Object.fromEntries(sites.map(site=>{const saved=current.siteCredentials?.[w.id]?.[site.id];return [site.id,!!(saved?.value&&saved.baseUrl===site.baseUrl)];}))}};});
       return {...state,allowedSitesByWorkspace:Object.fromEntries(states.map(x=>[x.id,x.data.allowedSiteIds])),fixedTokensByWorkspace:Object.fromEntries(states.map(x=>[x.id,x.data.fixedTokenConfigured])),allowedSiteIds:states.find(x=>x.id===state.defaultWorkspaceId)?.data.allowedSiteIds||[],fixedTokenConfigured:states.find(x=>x.id===state.defaultWorkspaceId)?.data.fixedTokenConfigured||{}};
     }
-    if(action==='list_sites'&&params.allWorkspaces){
-      if(params.workspace!==undefined||params.workspaceId!==undefined)throw new Error('请选择单个工作空间或跨空间搜索');
+    if(action==='list_sites'||action==='search_sites'){
+      const name=action==='list_sites'?'list_authorized_sites':'search_authorized_sites';
+      params=z.fromJSONSchema(managementTools.find(tool=>tool.name===name).inputSchema).parse(params);
+    }
+    if(action==='search_sites'){
       const matches=[];
-      for(const w of state.workspaces){let offset=0;while(true){const page=await forSpace(w.id)('list_sites',{...params,allWorkspaces:false,workspace:w.id,offset,limit:50});matches.push(...page.sites);if(!page.hasMore)break;offset+=50;}}
-      const offset=params.offset??0,limit=params.limit??20;
-      return {workspace:null,defaultWorkspaceId:state.defaultWorkspaceId,total:matches.length,offset,limit,hasMore:offset+limit<matches.length,sites:matches.slice(offset,offset+limit)};
+      for(const w of state.workspaces){let offset=0;while(true){const page=await forSpace(w.id)('list_sites',{q:params.q,workspaceId:w.id,offset,limit:50});matches.push(...page.sites);if(!page.hasMore)break;offset+=50;}}
+      const {offset,limit}=params;
+      return {total:matches.length,offset,limit,hasMore:offset+limit<matches.length,sites:matches.slice(offset,offset+limit)};
     }
     const requested=params.workspaceId??params.arguments?.workspaceId??params.site?.workspaceId??params.group?.workspaceId??params.workspace;
-    const space=requested===undefined?state.workspaces.find(w=>w.id===state.defaultWorkspaceId):state.workspaces.find(w=>w.id===requested)||state.workspaces.find(w=>w.name.toLowerCase()===String(requested).trim().toLowerCase());
+    const space=requested===undefined?state.workspaces.find(w=>w.id===state.defaultWorkspaceId):state.workspaces.find(w=>w.id===requested)||(action!=='list_sites'&&state.workspaces.find(w=>w.name.toLowerCase()===String(requested).trim().toLowerCase()));
     if(!space){
       if(requested!==undefined)throw new Error('找不到指定的工作空间');
       if(action==='list_sites')return {workspace:null,defaultWorkspaceId:state.defaultWorkspaceId,total:0,offset:0,limit:params.limit??20,hasMore:false,sites:[],workspaces:state.workspaces,nextAction:'请先创建工作空间'};

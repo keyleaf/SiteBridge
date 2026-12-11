@@ -26,7 +26,14 @@ test('same IDs in different spaces isolate tools, credentials, revisions, delete
 test('default search and explicit scope remain deterministic when same IDs exist',async t=>{
  const h=fixture(t);await seed(h);
  assert.deepEqual((await h.handle('list_sites',{})).sites.map(s=>s.workspaceId),['a']);
- const all=await h.handle('list_sites',{allWorkspaces:true});assert.equal(all.total,2);
+ const all=await h.handle('search_sites',{q:'same.test'});assert.equal(all.total,2);
+ assert.equal((await h.handle('list_sites',{})).workspaceId,'a');
+ assert.deepEqual((await h.handle('list_sites',{workspaceId:'b'})).sites.map(s=>s.workspaceId),['b']);
+ const page=await h.handle('search_sites',{q:'same.test',offset:1,limit:1});
+ assert.equal(page.total,2);assert.equal(page.sites.length,1);assert.equal(page.sites[0].workspaceId,'b');assert.equal(page.hasMore,false);
+ for(const args of [{allWorkspaces:true},{workspace:'A'}])await assert.rejects(h.handle('list_sites',args));
+ for(const args of [{},{q:''},{q:'same',workspaceId:'a'},{q:'same',allWorkspaces:true},{q:'same',limit:0}])await assert.rejects(h.handle('search_sites',args));
+ await assert.rejects(h.handle('list_sites',{workspaceId:'B'}),/找不到/);
  await h.store.setDefaultWorkspace('b');
  assert.equal((await h.handle('call_tool',{name:'get_site_tool',arguments:{workspaceId:'a',siteId:'same',name:'query'}})).tool.description,'a');
  assert.equal((await h.handle('call_tool',{name:'get_site_tool',arguments:{siteId:'same',name:'query'}})).tool.description,'b');

@@ -16,7 +16,7 @@ const clients = new Map();
 function publishClients() {
   if (!closing) process.stdout.write(encodeFrame({action:"client_presence",params:clientPresenceSummary(clients)}));
 }
-const actions = new Set(["search_bookmarks", "status", "list_sites", "list_groups", "list_tools", "get_site_guide", "create_site", "delete_site", "update_site", "open_site", "call_tool"]);
+const actions = new Set(["search_bookmarks", "status", "list_sites", "search_sites", "list_groups", "list_tools", "get_site_guide", "create_site", "delete_site", "update_site", "open_site", "call_tool"]);
 let closing = false;
 
 function reply(socket, response) {

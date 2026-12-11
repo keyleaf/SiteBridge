@@ -13,6 +13,10 @@ const selected = computed(() =>
 const total = ref(0);
 const page = ref(1);
 const error = ref("");
+const workspaceText = (row) =>
+  !row.workspaceId && row.workspace === "跨工作空间"
+    ? t("跨工作空间")
+    : row.workspace || "—";
 const statusText = (value) =>
   t(
     {
@@ -89,7 +93,7 @@ async function clear() {
       <el-input
         v-model="search"
         clearable
-        :placeholder="t('搜索调用方、工具、工作空间或站点')"
+        :placeholder="t('搜索客户端、工具、工作空间或站点')"
         style="width: 300px"
       />
       <el-select
@@ -127,7 +131,7 @@ async function clear() {
           timeText(row.time)
         }}</template></el-table-column
       >
-      <el-table-column :label="t('调用方')" min-width="160" show-overflow-tooltip>
+      <el-table-column :label="t('客户端')" min-width="160" show-overflow-tooltip>
         <template #default="{ row }">{{ row.clientTitle || row.clientName || t('未知客户端') }}</template>
       </el-table-column>
       <el-table-column
@@ -149,7 +153,9 @@ async function clear() {
         :label="t('工作空间')"
         min-width="120"
         show-overflow-tooltip
-      />
+      >
+        <template #default="{ row }">{{ workspaceText(row) }}</template>
+      </el-table-column>
       <el-table-column
         prop="site"
         :label="t('站点')"
@@ -181,8 +187,7 @@ async function clear() {
     <el-card>
       <template #header>{{ t("调用详情") }}</template>
       <el-descriptions v-if="selected" :column="1" border>
-        <el-descriptions-item :label="t('调用方')">{{ selected.clientTitle || selected.clientName || t('未知客户端') }}</el-descriptions-item>
-        <el-descriptions-item :label="t('客户端名称')">{{ selected.clientName || '—' }}</el-descriptions-item>
+        <el-descriptions-item :label="t('客户端')">{{ selected.clientTitle || selected.clientName || t('未知客户端') }}</el-descriptions-item>
         <el-descriptions-item :label="t('客户端版本')">{{ selected.clientVersion || '—' }}</el-descriptions-item>
         <el-descriptions-item :label="t('客户端会话 ID')">{{ selected.clientSessionId || '—' }}</el-descriptions-item>
         <el-descriptions-item :label="t('工具')">{{
@@ -195,7 +200,7 @@ async function clear() {
           timeText(selected.time)
         }}</el-descriptions-item>
         <el-descriptions-item :label="t('工作空间')">{{
-          selected.workspace || "—"
+          workspaceText(selected)
         }}</el-descriptions-item>
         <el-descriptions-item label="workspaceId">{{
           selected.workspaceId || "—"

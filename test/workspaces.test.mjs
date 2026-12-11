@@ -20,8 +20,8 @@ test("旧站点归入默认空间，跨空间同地址独立，删除末个空�
   const {site} = await store.createPending({name:"测试 Nacos",baseUrl:"https://local.test",workspaceId:space.id});
   await store.enablePending(site.id,site.baseUrl);
   assert.deepEqual((await search({})).sites.map(item => item.siteId),["old"]);
-  assert.deepEqual((await search({workspace:"测试"})).sites.map(item => item.siteId),[site.id]);
-  assert.equal((await search({allWorkspaces:true})).total,2);
+  assert.deepEqual((await search({workspaceId:space.id})).sites.map(item => item.siteId),[site.id]);
+  assert.equal((await handle("search_sites",{q:"Nacos"})).total,2);
   await assert.rejects(store.deleteWorkspace(initial.defaultWorkspaceId,undefined,async () => {}),/新的 AI 默认/);
   await store.deleteWorkspace(initial.defaultWorkspaceId,space.id,async () => {});
   assert.equal((await search({})).sites[0].siteId,site.id);

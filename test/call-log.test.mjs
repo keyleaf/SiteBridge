@@ -7,6 +7,34 @@ import { DatabaseSync } from "node:sqlite";
 import { createMcpCallLog } from "../src/mcp-call-log.mjs";
 import { createCallLog } from "../extension/call-log.js";
 
+test("日志区分全局、默认空间、指定空间与跨空间调用", async () => {
+  const rows = [];
+  const directory = {
+    defaultWorkspaceId: "a",
+    workspaces: [{ id: "a", name: "默认空间" }, { id: "b", name: "指定空间" }],
+    siteItems: [{ type: "site", workspaceId: "b", id: "site", name: "目标站点" }],
+  };
+  const writer = createCallLog(async (_, row) => rows.push(row), async () => directory);
+  for (const action of ["status", "search_bookmarks", "list_tools"]) {
+    await writer.begin(action);
+    assert.equal(rows.at(-1).workspaceId, "");
+    assert.equal(rows.at(-1).workspace, "");
+  }
+  await writer.begin("list_sites");
+  assert.equal(rows.at(-1).workspaceId, "a");
+  await writer.begin("list_sites", { workspaceId: "b" });
+  assert.equal(rows.at(-1).workspaceId, "b");
+  await writer.begin("call_tool", { name: "site_request", arguments: { workspaceId: "b", siteId: "site" } });
+  assert.equal(rows.at(-1).workspaceId, "b");
+  assert.equal(rows.at(-1).site, "目标站点");
+  await writer.begin("search_sites", { q: "目标" });
+  assert.equal(rows.at(-1).workspaceId, "");
+  assert.equal(rows.at(-1).workspace, "跨工作空间");
+  await writer.begin("list_sites", { workspaceId: "missing" });
+  assert.equal(rows.at(-1).workspaceId, "");
+  assert.equal(rows.at(-1).workspace, "");
+});
+
 test("调用方身份独立于业务参数保存、检索并在重启后保留", async () => {
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), "mcp-log-caller-"));
   let log = createMcpCallLog(dir);

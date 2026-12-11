@@ -5,8 +5,12 @@ export function createCallLog(request, directory) {
     const state = await directory();
     const requested =
       params.workspaceId ?? params.arguments?.workspaceId ?? params.workspace;
+    const global = ["status", "search_bookmarks", "list_tools"].includes(action);
+    const crossWorkspace = action === "search_sites";
     const space =
-      requested === undefined
+      global || crossWorkspace
+        ? undefined
+        : requested === undefined
         ? state.workspaces.find((item) => item.id === state.defaultWorkspaceId)
         : state.workspaces.find((item) => item.id === requested) ||
           state.workspaces.find(
@@ -24,6 +28,7 @@ export function createCallLog(request, directory) {
     const names = {
       status: "bridge_status",
       list_sites: "list_authorized_sites",
+      search_sites: "search_authorized_sites",
       list_groups: "list_site_groups",
     };
     const row = {
@@ -43,7 +48,7 @@ export function createCallLog(request, directory) {
       clientVersion: client.version,
       clientSessionId: client.sessionId,
       workspaceId: space?.id || "",
-      workspace: space?.name || "",
+      workspace: crossWorkspace ? "跨工作空间" : space?.name || "",
       siteId: site?.id || "",
       site: site?.name || "",
       arguments: structuredClone(

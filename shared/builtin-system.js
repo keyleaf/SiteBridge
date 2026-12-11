@@ -20,7 +20,7 @@ open_site 按 siteId 打开或复用站点页面。仅返回打开／加载及�
 
 ## 分层发现与执行
 
-list_authorized_sites 按名称、地址、用途搜索并分页返回站点摘要；list_site_tools 按功能搜索本站点工具摘要；get_site_tool 读取单个完整定义；call_site_tool 执行目标工具。客户端只暴露固定内置入口，不发布各站点业务工具。get_site_context 默认返回概览，sections 按需获取 guide、auth、page、templates，不返回全量工具。
+list_authorized_sites 在指定或 AI 默认空间内返回站点摘要；search_authorized_sites 跨所有空间搜索候选，后续操作使用候选的 workspaceId；list_site_tools 按功能搜索本站点工具摘要；get_site_tool 读取单个完整定义；call_site_tool 执行目标工具。客户端只暴露固定内置入口，不发布各站点业务工具。get_site_context 默认返回概览，sections 按需获取 guide、auth、page、templates，不返回全量工具。
 
 ## 接口探索
 
