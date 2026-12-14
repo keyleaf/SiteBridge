@@ -196,6 +196,16 @@ export function createMcpCallLog(directory, { now = Date.now } = {}) {
         where.push("status = ?");
         values.push(String(options.status));
       }
+      for (const key of ["id","workspaceId","siteId","tool","siteToolName","errorCode","clientSessionId"]) {
+        if (options[key] !== undefined) { where.push(`${key} = ?`); values.push(String(options[key])); }
+      }
+      for (const [key,column,operator] of [["startTime","time",">="],["endTime","time","<="],["minDurationMs","duration",">="]]) {
+        if (options[key] !== undefined) { where.push(`${column} ${operator} ?`); values.push(options[key]); }
+      }
+      if (options.client) {
+        where.push("instr(lower(clientName || char(10) || clientTitle || char(10) || clientVersion), ?) > 0");
+        values.push(String(options.client).toLowerCase());
+      }
       if (search) {
         where.push("instr(search, ?) > 0");
         values.push(search);
@@ -210,14 +220,14 @@ export function createMcpCallLog(directory, { now = Date.now } = {}) {
         const rows = connection
           .prepare(
             `
-          SELECT id,time,tool,siteToolName,clientName,clientTitle,clientVersion,clientSessionId,workspaceId,workspace,siteId,site,arguments,status,duration,errorCode,phase,errorMessage,nextAction,httpStatus,fields
+          SELECT id,time,tool,siteToolName,clientName,clientTitle,clientVersion,clientSessionId,workspaceId,workspace,siteId,site,${options.includeArguments === false ? "" : "arguments,"}status,duration,errorCode,phase,errorMessage,nextAction,httpStatus,fields
           FROM mcp_calls ${clause} ORDER BY time DESC, sequence DESC LIMIT ? OFFSET ?
         `,
           )
           .all(...values, limit, offset)
           .map((row) => ({
             ...row,
-            arguments: JSON.parse(row.arguments),
+            ...(options.includeArguments === false ? {} : { arguments: JSON.parse(row.arguments) }),
             fields: row.fields ? JSON.parse(row.fields) : [],
             ...(row.duration === null ? { duration: undefined } : {}),
           }));

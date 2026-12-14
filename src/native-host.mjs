@@ -1,3 +1,5 @@
+import { z } from "zod";
+import { managementTools } from "../shared/management-tools.js";
 import path from "node:path";
 import { createMcpCallLog } from "./mcp-call-log.mjs";
 import { clientPresenceSummary } from "./client-presence.mjs";
@@ -72,6 +74,17 @@ const server = net.createServer(socket => {
       clients.set(socket, {name:clean(params.name,120),title:clean(params.title,120),version:clean(params.version,80)});
       socket.setTimeout(0);
       socket.write(encodeFrame({result:{registered:true}})); publishClients(); return;
+    }
+    if (request.action === "query_call_logs") {
+      void (async () => {
+        const schema = managementTools.find(tool => tool.name === "query_call_logs").inputSchema;
+        const params = z.fromJSONSchema(schema).parse(request.params || {});
+        if (params.startTime !== undefined && params.endTime !== undefined && params.startTime > params.endTime) throw new Error("startTime 不能晚于 endTime");
+        const offset = params.offset ?? 0, limit = params.limit ?? 20;
+        const {rows,total} = await callLogs.list({...params,offset,limit,includeArguments:params.includeArguments ?? false});
+        reply(socket,{result:{rows,total,offset,limit,hasMore:offset+rows.length<total,durationUnit:"ms",timeUnit:"unix_ms"}});
+      })().catch(error => reply(socket,{error:error.message}));
+      return;
     }
     if (!actions.has(request.action)) return reply(socket, { error: "不支持的工具" });
     const id = randomUUID();
