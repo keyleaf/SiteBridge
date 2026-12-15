@@ -128,3 +128,9 @@ npm run test:ui
 调用日志失败详情包括错误说明、HTTP 状态（若可用）、参数校验位置和处理建议，保留完整调用参数；加密暂未启用。
 
 站点发现分为两个入口：`list_authorized_sites({workspaceId?, q?, groupId?, offset?, limit?})` 只查询一个空间，省略 ID 使用 AI 默认空间；`search_authorized_sites({q, offset?, limit?})` 跨所有空间定位候选。后续操作使用结果中的 `workspaceId`。单空间列表不接受空间名称或 `allWorkspaces`，跨空间搜索不接受空间选择参数。
+
+### Cookie 登录与 CSRF
+
+浏览器自动携带登录 Cookie，不会自动补齐所有网站要求的 CSRF 请求头。站点分析需根据实际写请求确认来源和附加方式：单次 API 使用 beforeRequest 动态读取 Cookie 后设置请求头；脚本通过 ctx.cookies.get(name,path) 和 ctx.request({headers}) 完成同样处理；Jenkins crumb 等需先请求接口的机制使用脚本编排。框架不猜测站点规则，不缓存或写死 CSRF 值，不自动重试业务写入。Cookie 读取需要设置中的相应权限。HTTP 错误需保留可用的站点错误码，不能把普通 403/422 一律当作登录失效。
+
+2026-12-14 已修正本机 LCRJ Rancher 的六个 v3/Steve 创建、更新和删除工具：写前动态读取 CSRF Cookie，按 Rancher 页面实现解码后附加 x-api-csrf，并请求 JSON；错误保留 InvalidCSRFToken 等具体错误码。Steve 更新已通过同内容 Deployment 更新验证，generation 和就绪副本数未改变；创建、删除及 v3 写工具只完成离线验证，未为测试创建或删除业务资源。该修改属于本机站点配置，仓库的生成指引负责提示后续分析补齐对应规则。
