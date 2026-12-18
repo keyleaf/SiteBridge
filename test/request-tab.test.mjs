@@ -25,3 +25,55 @@ test('加载后跳到外部登录地址，或加载中被关闭，均停止执�
   await assert.rejects(selectRequestTab(api,site,()=>{throw Error('unexpected');}),error=>error.code==='PAGE_REQUIRED'&&error.details.outcome==='not_executed');
  }
 });
+
+test('自动打开的后台页签加入同窗口分组，仅新建分组时折叠', async () => {
+  const tabs = [];
+  const groups = [];
+  const updates = [];
+  const api = {
+    tabs: {
+      query: async () => tabs,
+      create: async ({ url, active }) => {
+        const tab = { id: tabs.length + 1, url, active, windowId: 7 };
+        tabs.push(tab);
+        return tab;
+      },
+      get: async id => tabs.find(tab => tab.id === id),
+      group: async ({ tabIds, groupId, createProperties }) => {
+        if (groupId === undefined) {
+          groupId = 10;
+          groups.push({ id: groupId, windowId: createProperties.windowId });
+        }
+        tabs.find(tab => tab.id === tabIds).groupId = groupId;
+        return groupId;
+      },
+    },
+    tabGroups: {
+      query: async query => groups.filter(group =>
+        group.windowId === query.windowId && group.title === query.title),
+      update: async (id, changes) => {
+        updates.push(changes);
+        Object.assign(groups.find(group => group.id === id), changes);
+      },
+    },
+  };
+  const open = createSiteOpener(() => api);
+  const first = await selectRequestTab(api, site, open);
+  assert.equal(first.groupId, 10);
+  assert.deepEqual(updates, [{ title: 'SiteBridge', collapsed: true }]);
+
+  groups[0].collapsed = false;
+  const second = await selectRequestTab(api, { baseUrl: 'https://other.test' }, open);
+  assert.equal(second.groupId, first.groupId);
+  assert.equal(groups[0].collapsed, false);
+  assert.equal(updates.length, 1);
+
+  const manualSite = { baseUrl: 'https://manual.test' };
+  await open(manualSite, false);
+  const manual = await selectRequestTab(api, manualSite, open);
+  assert.equal(manual.groupId, undefined);
+
+  api.tabGroups.query = async () => { throw new Error('group unavailable'); };
+  const fallback = await selectRequestTab(api, { baseUrl: 'https://fallback.test' }, open);
+  assert.equal(fallback.url, 'https://fallback.test');
+});

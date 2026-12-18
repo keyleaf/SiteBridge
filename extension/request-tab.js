@@ -13,7 +13,7 @@ export async function selectRequestTab(api, site, openSite, tabId) {
     });
   }
   if (!tab) {
-    const opened = await openSite(site, false);
+    const opened = await openSite(site, false, { groupBackground: true });
     tab = await api.tabs.get(opened.tabId);
   }
   const deadline = Date.now() + 8000;

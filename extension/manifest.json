@@ -10,7 +10,8 @@
     "scripting",
     "nativeMessaging",
     "webRequest",
-    "offscreen"
+    "offscreen",
+    "tabGroups"
   ],
   "optional_permissions": [
     "downloads",
