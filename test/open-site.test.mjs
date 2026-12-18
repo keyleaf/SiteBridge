@@ -52,12 +52,12 @@ test("open_site 可打开未授权或停用站点，但不擅自申请权限或�
   assert.equal(h.created.length,1);
 });
 
-test("缺少标签页时引导 open_site，不把公开站点误判为需要登录",async t=>{
-  const h=fixture(t);const state=await h.handler("manage",{operation:"workspace"});
+test("缺少标签页时自动后台打开，页面跳出范围时停止",async t=>{
+  const h=fixture(t);globalThis.chrome.tabs.get=async()=>({id:1,url:"https://login.other.test",status:"complete"});const state=await h.handler("manage",{operation:"workspace"});
   await h.handler("manage",{operation:"save_tool",siteId:"s",revision:state.configs.s.revision,tool:{name:"query",description:"查询",enabled:true,inputSchema:{type:"object",properties:{},required:[],additionalProperties:false},request:{method:"GET",path:"/"},response:{format:"text"}}});
   await h.handler("manage",{operation:"save_auth",siteId:"s",revision:state.configs.s.revision+1,auth:{kind:"token",source:{type:"storage",area:"localStorage",key:"token",valueType:"raw"},target:{type:"header",name:"Authorization"}}});
   const context=await h.handler("call_tool",{name:"get_site_context",arguments:{siteId:"s"}});
   const name="call_site_tool";
-  await assert.rejects(h.handler("call_tool",{name,arguments:{siteId:"s",name:"query",arguments:{}}}),error=>error.message.includes("open_site")&&!error.message.includes("打开并登录"));
-  assert.equal(h.created.length,0);
+  await assert.rejects(h.handler("call_tool",{name,arguments:{siteId:"s",name:"query",arguments:{}}}),error=>error.message.includes("配置范围之外"));
+  assert.equal(h.created.length,1);assert.equal(h.created[0].active,false);
 });

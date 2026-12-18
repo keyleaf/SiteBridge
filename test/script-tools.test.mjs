@@ -58,7 +58,7 @@ test("脚本经保存发现及受控请求执行，多步提取大 HTML，只返
   const api = {
     storage: { local: { get: async () => structuredClone(state), set: async value => Object.assign(state, structuredClone(value)) } },
     permissions: { contains: async () => permission },
-    tabs: { query: async () => {throw new Error("固定 Token 脚本不应依赖标签页");} },
+    tabs: { query: async () => [{id:1,url:baseUrl,active:false,status:"complete"}] },
     scripting: { executeScript: async ({func,args}) => {
       const result = await vm.runInNewContext("("+func.toString()+")(input)", {input:args[0], location:new URL(baseUrl+"/"), URL, fetch, TextEncoder, TextDecoder, AbortSignal});
       if (revokeOnResponse) permission = false;

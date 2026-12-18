@@ -1407,3 +1407,47 @@ test("site management shows a site saved outside the open page", async ({
     }),
   ).toBeVisible();
 });
+
+test("site URL click area follows text and whitespace opens site details", async ({
+  page,
+}) => {
+  await setup(page);
+  await page.getByRole("heading", { name: "LCRJ", exact: true }).click();
+  const link = page.locator(".site-url a");
+  await expect(link).toBeVisible();
+  const sizes = await link.evaluate((a) => {
+    const range = document.createRange();
+    range.selectNodeContents(a);
+    return {
+      anchor: a.getBoundingClientRect().toJSON(),
+      text: range.getBoundingClientRect().toJSON(),
+      row: a.closest(".site-url").getBoundingClientRect().toJSON(),
+      html: a.outerHTML,
+    };
+  });
+  await link.hover();
+  await page.waitForTimeout(200);
+  await expect(page.getByRole("tooltip")).toHaveCount(0);
+  await expect(link).toHaveCSS("cursor", "pointer");
+  await expect(link).toHaveCSS("text-decoration-line", "underline");
+  expect(sizes.anchor.width).toBeLessThanOrEqual(sizes.text.width + 2);
+  expect(sizes.anchor.height).toBeLessThanOrEqual(sizes.text.height + 2);
+  await page.mouse.move(0, 0);
+  await link.evaluate((a) => {
+    a.style.maxWidth = "80px";
+  });
+  await link.hover();
+  await expect(page.getByRole("tooltip")).toBeVisible();
+  await page.mouse.move(0, 0);
+  await link.evaluate((a) => {
+    a.style.maxWidth = "";
+  });
+  const popups = [];
+  page.on("popup", (p) => popups.push(p));
+  await page.mouse.click(
+    sizes.anchor.x + sizes.anchor.width + 8,
+    sizes.anchor.y + sizes.anchor.height / 2,
+  );
+  await expect(page.getByRole("tab", { name: "MCP 工具 1" })).toBeVisible();
+  expect(popups).toHaveLength(0);
+});

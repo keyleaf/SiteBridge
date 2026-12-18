@@ -214,7 +214,7 @@ async function action(command, space) {
       <div class="card-top">
         <div class="card-title">
           <el-icon size="22"><Grid /></el-icon>
-          <TextTooltip :content="space.name" :disabled="!!drag"
+          <TextTooltip overflow-only :content="space.name" :disabled="!!drag"
             ><h3>{{ space.name }}</h3></TextTooltip
           >
         </div>

@@ -172,6 +172,11 @@ h3 {
   font-weight: 700;
   color: var(--el-text-color-secondary);
 }
+.site-url a:hover {
+  color: var(--el-color-primary);
+  text-decoration: underline;
+  cursor: pointer;
+}
 .toolbar,
 .section-heading {
   display: flex;
@@ -295,10 +300,13 @@ h3 {
   font-family: ui-monospace, monospace;
 }
 .site-url a {
+  line-height: normal;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  flex: 1;
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 100%;
   color: var(--el-text-color-secondary);
 }
 .more-button {

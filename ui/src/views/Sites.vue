@@ -349,7 +349,7 @@ async function dropped(event, item) {
           <el-icon size="22"
             ><component :is="item.type === 'group' ? Folder : Link"
           /></el-icon>
-          <TextTooltip :content="item.name" :disabled="!!drag"
+          <TextTooltip overflow-only :content="item.name" :disabled="!!drag"
             ><h3>{{ item.name }}</h3></TextTooltip
           >
         </div>
@@ -397,7 +397,7 @@ async function dropped(event, item) {
       </div>
       <template v-if="item.type === 'site'"
         ><div class="site-url">
-          <TextTooltip :content="item.baseUrl" :disabled="!!drag"
+          <TextTooltip overflow-only :content="item.baseUrl" :disabled="!!drag"
             ><a
               :href="item.baseUrl"
               target="_blank"

@@ -69,11 +69,11 @@ test('实际请求入口返回 TLS 分类，后续显式请求仍可正常执行
   const {requestDiagnostics}=await import('../extension/request-diagnostics.js');
   const previousChrome=globalThis.chrome,previousFetch=globalThis.fetch;let calls=0;
   const data={sites:[{id:'s',name:'test',baseUrl:'https://fixture.test',enabled:true}]};
-  globalThis.chrome={runtime:{getURL:()=> 'chrome-extension://own/'},storage:{local:{get:async()=>structuredClone(data),set:async v=>Object.assign(data,structuredClone(v))}},permissions:{contains:async()=>true}};
+  globalThis.chrome={runtime:{getURL:()=> 'chrome-extension://own/'},storage:{local:{get:async()=>structuredClone(data),set:async v=>Object.assign(data,structuredClone(v))}},permissions:{contains:async()=>true},tabs:{query:async()=>[{id:1,url:'https://fixture.test',status:'complete'}]},scripting:{executeScript:async({func,args})=>[{result:await vm.runInNewContext('('+func.toString()+')(input)',{input:args[0],location:new URL('https://fixture.test'),URL,fetch:globalThis.fetch,TextEncoder,TextDecoder,AbortSignal})}]}};
   t.after(()=>{globalThis.chrome=previousChrome;globalThis.fetch=previousFetch;});
   globalThis.fetch=async(url,options)=>{
     calls++;
-    if(calls===1){requestDiagnostics.observe('error',{url:String(url),method:options.method,tabId:-1,initiator:'chrome-extension://own',requestId:'cert',timeStamp:Date.now(),error:'net::ERR_CERT_DATE_INVALID'});throw new TypeError('Failed to fetch');}
+    if(calls===1){requestDiagnostics.observe('error',{url:String(url),method:options.method,tabId:1,frameId:0,initiator:'https://fixture.test',requestId:'cert',timeStamp:Date.now(),error:'net::ERR_CERT_DATE_INVALID'});throw new TypeError('Failed to fetch');}
     return new Response('{}',{status:200});
   };
   const handler=createToolHandler([]),call=()=>handler('call_tool',{name:'site_request',arguments:{siteId:'s',path:'/api'}});

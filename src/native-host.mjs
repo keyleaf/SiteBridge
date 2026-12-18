@@ -91,7 +91,7 @@ const server = net.createServer(socket => {
     const timer = setTimeout(() => {
       pending.delete(id);
       reply(socket, { error: "浏览器响应超时",errorDetails:{code:"BRIDGE_TIMEOUT",message:"浏览器响应超时",phase:"transport",outcome:"unknown",nextAction:"无法确认执行结果，先核对已保存配置或业务结果，不自动重试"} });
-    }, 18000);
+    }, 28000);
     pending.set(id, { socket, timer });
     process.stdout.write(encodeFrame({ id, action: request.action, params: request.params, client: request.client }));
   });
@@ -99,7 +99,7 @@ const server = net.createServer(socket => {
     try { decode(chunk); }
     catch { reply(socket, { error: "请求格式无效" }); }
   });
-  socket.setTimeout(20000, () => socket.destroy());
+  socket.setTimeout(30000, () => socket.destroy());
 });
 
 // 活跃的其他浏览器实例不能被后启动的实例抢占。
