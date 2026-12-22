@@ -5,7 +5,7 @@
 ## 项目入口
 
 - 操作前核对 Git 根目录和状态。本机主仓库为 /Users/keyleaf/Documents/jobs/private/SiteBridge，/Users/keyleaf/Documents/jobs/inspur/iap/other/SiteBridge 为软链接。
-- 按任务读取 README.md 的架构、构建、安装及验证说明；开发进度和待验证项维护在需求草案.md。
+- 安装与使用查阅 README.md，架构、构建及验证查阅 DEVELOPMENT.md；开发进度和待验证项维护在需求草案.md。
 - 管理界面使用 Vue 3、Element Plus，优先复用现有组件和原生样式。布局、字号、按钮位置和滚动区域与相邻页面保持一致。
 - 框架通用能力放在共享执行链路中，网站接口和业务编排放在对应站点工具定义中。修改真实站点工具配置前核对 workspaceId、siteId、工具名称和当前 revision。
 
@@ -30,6 +30,6 @@
 
 ## 文档维护
 
-- README.md 维护使用、安装、架构及已有功能说明。
+- README.md 维护用户安装与使用说明，DEVELOPMENT.md 维护架构、实现、构建和验证说明。
 - 需求草案.md 维护待办、已完成项及尚未验证的场景。
 - AGENTS.md 只保留稳定的开发规则与入口，具体接口、临时验证数据及凭据不写入本文件。
