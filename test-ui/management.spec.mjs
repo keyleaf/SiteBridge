@@ -91,6 +91,8 @@ async function setup(page, cloudOptions = {}) {
     cloud = createCloudSync(api, store, cloudOptions);
   await page.exposeFunction("__bridge", async (msg) => {
     try {
+      if (msg.action === "reconnect" && cloudOptions.checkConnection)
+        return cloudOptions.checkConnection(session);
       if (msg.action === "manage") {
         if (
           msg.params.operation === "workspace" &&
@@ -1453,4 +1455,28 @@ test("site URL click area follows text and whitespace opens site details", async
   );
   await expect(page.getByRole("tab", { name: "基本信息", exact: true })).toHaveAttribute("aria-selected", "true");
   expect(popups).toHaveLength(0);
+});
+
+test("overview checks the bridge and shows progress, refreshed clients and errors", async ({ page }) => {
+  let finish;
+  const pending = new Promise(resolve => { finish = resolve; });
+  let calls = 0;
+  await setup(page, {
+    async checkConnection(session) {
+      if (++calls > 1) return { ok: false, error: "本地服务未连接" };
+      await pending;
+      session.clientPresence = { clients: [{ name: "Test Client" }] };
+      return { ok: true };
+    },
+  });
+  await page.getByRole("menuitem", { name: "概览", exact: true }).click();
+  const check = page.getByRole("button", { name: "检查连接" });
+  await check.click();
+  await expect(page.getByRole("button", { name: "检查中…" })).toBeVisible();
+  finish();
+  await expect(page.locator(".el-message--success")).toContainText("本地服务已连接");
+  await expect(page.getByText("Test Client", { exact: true })).toBeVisible();
+  await check.click();
+  await expect(page.locator(".el-message--error")).toContainText("本地服务未连接");
+  await expect(check).toBeEnabled();
 });

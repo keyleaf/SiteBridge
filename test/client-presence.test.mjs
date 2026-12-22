@@ -17,11 +17,11 @@ async function until(predicate) {
   while(Date.now()<deadline) { if(predicate()) return; await pause(20); }
   assert.fail("客户端状态未在期限内更新");
 }
-async function startHost(work, reports) {
+async function startHost(work, reports, onPresence = () => {}) {
   const host=spawn(process.execPath,["src/native-host.mjs"],{cwd:process.cwd(),env:{...process.env,CHROME_MCP_BRIDGE_DIR:work},stdio:["pipe","pipe","pipe"]});
   let errors="";host.stderr.on("data",chunk=>{errors+=chunk;});
   host.stdout.on("data",frameDecoder(message=>{
-    if(message.action==="client_presence") reports.push(message.params);
+    if(message.action==="client_presence") { reports.push(message.params); onPresence(message); }
     else host.stdin.write(encodeFrame({id:message.id,result:message.action==="list_tools"?{tools:[],managementTools:[]}:{connected:true}}));
   }));
   await until(()=>reports.length>0||host.exitCode!==null);
@@ -100,4 +100,17 @@ test("MCP stdin 结束立即移除在线登记，不留下常驻连接",{timeout
   child.stdin.write(JSON.stringify({jsonrpc:"2.0",id:1,method:"initialize",params:{protocolVersion:"2025-03-26",capabilities:{},clientInfo:{name:"EOF fixture",version:"1"}}})+"\n");
   await until(()=>reports.at(-1)?.count===1);child.stdin.end();
   await until(()=>reports.at(-1)?.count===0);await until(()=>child.exitCode!==null);
+});
+
+test("手动检查连接可在没有 MCP 客户端时取得带请求 ID 的实时回复", async t => {
+  const work = await fs.mkdtemp(path.join(os.tmpdir(), "sb-check-"));
+  const messages = [];
+  const host = await startHost(work, [], message => messages.push(message));
+  t.after(async () => {
+    await stopHost(host);
+    await fs.rm(work, {recursive:true, force:true});
+  });
+  host.stdin.write(encodeFrame({action:"check_connection", id:"check-1"}));
+  await until(() => messages.some(message => message.id === "check-1"));
+  assert.equal(messages.find(message => message.id === "check-1").params.count, 0);
 });

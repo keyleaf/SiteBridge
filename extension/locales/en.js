@@ -298,6 +298,8 @@ export default {
   "查看本地桥接连接状态和工具统计。": "View bridge connectivity and tool statistics.",
   "关闭提示": "Dismiss notification",
   "运行状态": "Runtime status",
+  "本地服务未连接": "Local service is not connected.",
+  "连接检查超时，请检查本地桥接是否已更新": "Connection check timed out. Check that the local bridge is up to date.",
   "检查连接": "Check connection",
   "桥接状态": "Bridge status",
   "检查中…": "Checking…",

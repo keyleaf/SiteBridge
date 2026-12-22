@@ -23,17 +23,27 @@ registerDownloadDirectory(chrome);
 const hostName = "com.chrome_mcp_bridge.host";
 let port;
 let reconnectTimer;
-const logRequests = new Map();
+const nativeRequests = new Map();
 function requestCallLog(operation, params = {}) {
+  return requestNative({action:"mcp_call_log", operation, params}, 15000, "读取调用日志超时");
+}
+
+function requestNative(message, timeout, timeoutMessage) {
   if (!port) return Promise.reject(new Error("本地服务未连接"));
   return new Promise((resolve, reject) => {
     const id = crypto.randomUUID();
     const timer = setTimeout(() => {
-      logRequests.delete(id);
-      reject(new Error("读取调用日志超时"));
-    }, 15000);
-    logRequests.set(id, { resolve, reject, timer });
-    port.postMessage({action:"mcp_call_log",id,operation,params});
+      nativeRequests.delete(id);
+      reject(new Error(timeoutMessage));
+    }, timeout);
+    nativeRequests.set(id, { resolve, reject, timer });
+    try {
+      port.postMessage({...message, id});
+    } catch (error) {
+      clearTimeout(timer);
+      nativeRequests.delete(id);
+      reject(error);
+    }
   });
 }
 
@@ -45,11 +55,15 @@ function connect() {
   try {
     port = chrome.runtime.connectNative(hostName);
     port.onMessage.addListener(async message => {
-      if (message.action === "mcp_call_log_result") {
-        const pending = logRequests.get(message.id);
+      if (message.action === "client_presence") {
+        await chrome.storage.session.set({bridgeStatus:"本地服务已连接", clientPresence:message.params});
+        if (!message.id) return;
+      }
+      if (message.action === "mcp_call_log_result" || message.action === "client_presence") {
+        const pending = nativeRequests.get(message.id);
         if (pending) {
           clearTimeout(pending.timer);
-          logRequests.delete(message.id);
+          nativeRequests.delete(message.id);
           if (message.error) pending.reject(new Error(message.error));
           else pending.resolve(message.result);
         }
@@ -58,9 +72,6 @@ function connect() {
       if (message.action === "mcp_call_log_changed") {
         void chrome.storage.session.set({mcpCallLogRevision:crypto.randomUUID()});
         return;
-      }
-      if (message.action === "client_presence") {
-        await chrome.storage.session.set({clientPresence:message.params}); return;
       }
       const started = performance.now();
       let logId;
@@ -80,15 +91,14 @@ function connect() {
     port.onDisconnect.addListener(() => {
       const reason = chrome.runtime.lastError?.message || "本地服务已断开";
       port = null;
-      for (const pending of logRequests.values()) {
+      for (const pending of nativeRequests.values()) {
         clearTimeout(pending.timer);
         pending.reject(new Error("本地服务未连接"));
       }
-      logRequests.clear();
+      nativeRequests.clear();
       chrome.storage.session.set({ bridgeStatus: reason, clientPresence:null });
       reconnectTimer = setTimeout(connect, 5000);
     });
-    chrome.storage.session.set({ bridgeStatus: "本地服务已连接" });
   } catch {
     port = null;
     chrome.storage.session.set({ bridgeStatus: "连接失败，请检查 Native Host 安装", clientPresence:null });
@@ -133,9 +143,18 @@ chrome.runtime.onMessage.addListener((message, sender, reply) => {
     return true;
   }
   if (message.action !== "reconnect") return;
-  const alreadyConnected = Boolean(port);
   connect();
-  reply({ ok: true, alreadyConnected });
+  const checking = port;
+  requestNative({action:"check_connection"}, 5000, "连接检查超时，请检查本地桥接是否已更新").then(
+    () => reply({ok:true}),
+    async error => {
+      if (checking && checking === port) {
+        await chrome.storage.session.set({bridgeStatus:error.message, clientPresence:null});
+      }
+      reply({ok:false, error:error.message});
+    },
+  );
+  return true;
 });
 chrome.action.onClicked.addListener(() => chrome.runtime.openOptionsPage());
 connect();

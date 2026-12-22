@@ -15,8 +15,8 @@ const callLogs = createMcpCallLog(path.join(runtimeDir, "logs"));
 const pending = new Map();
 const connections = new Set();
 const clients = new Map();
-function publishClients() {
-  if (!closing) process.stdout.write(encodeFrame({action:"client_presence",params:clientPresenceSummary(clients)}));
+function publishClients(id) {
+  if (!closing) process.stdout.write(encodeFrame({action:"client_presence",id,params:clientPresenceSummary(clients)}));
 }
 const actions = new Set(["site_overview", "search_bookmarks", "status", "list_sites", "search_sites", "list_groups", "list_tools", "get_site_guide", "create_site", "delete_site", "update_site", "open_site", "call_tool"]);
 let closing = false;
@@ -28,6 +28,11 @@ function reply(socket, response) {
 }
 
 const decodeChrome = frameDecoder(response => {
+  if (response.action === "check_connection") {
+    if (server.listening) publishClients(response.id);
+    else server.once("listening", () => publishClients(response.id));
+    return;
+  }
   if (response.action === "mcp_call_log") {
     const operations = { start: callLogs.start, finish: callLogs.finish, list: callLogs.list, clear: callLogs.clear, settings: callLogs.settings, configure: callLogs.configure };
     const operation = operations[response.operation];

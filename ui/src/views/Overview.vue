@@ -1,5 +1,6 @@
 <script setup>
 import { computed, inject } from "vue";
+import { ElMessage } from "element-plus";
 import { Context } from "../core/context.js";
 const c = inject(Context),
   { t, status } = c;
@@ -10,7 +11,7 @@ const clients = computed(() =>
   })),
 );
 const stats = computed(() => [
-  ["桥接状态", status.value.bridgeStatus || t("未连接")],
+  ["桥接状态", t(status.value.bridgeStatus || "未连接")],
   [
     "已授权站点",
     c.data.value.allowedSitesByWorkspace?.[c.workspaceId.value]?.length || 0,
@@ -21,6 +22,14 @@ const stats = computed(() => [
   ],
   ["已连接客户端", clients.value.length],
 ]);
+function checkConnection() {
+  return c.run("reconnect", async () => {
+    const response = await c.api.runtime.sendMessage({ action: "reconnect" });
+    await c.refreshStatus();
+    if (!response?.ok) throw new Error(response?.error || "本地服务未连接");
+    ElMessage.success(t("本地服务已连接"));
+  });
+}
 </script>
 <template>
   <div class="stat-grid">
@@ -47,13 +56,8 @@ const stats = computed(() => [
         >
         <el-button
           :loading="c.busy.has('reconnect')"
-          @click="
-            c.run('reconnect', async () => {
-              await c.api.runtime.sendMessage({ action: 'reconnect' });
-              await c.refreshStatus();
-            })
-          "
-          >{{ t("检查连接") }}</el-button
+          @click="checkConnection"
+          >{{ t(c.busy.has("reconnect") ? "检查中…" : "检查连接") }}</el-button
         >
       </div>
     </div>
