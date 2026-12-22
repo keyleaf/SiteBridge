@@ -30,6 +30,11 @@ test("分发包安装后无需源码、原分发目录、node_modules 或 nvm，
   await fs.chmod(path.join(payload,'node'),0o700);
   const result=await installHost({releaseRoot:payload,home});
   assert.deepEqual(Object.keys(result.config.mcpServers),['site-bridge']);
+  assert.equal(result.migrated,false);
+  assert.equal(result.mcpLauncher,path.join(home,'.site-bridge/bin/mcp.sh'));
+  assert.equal(result.nativeLauncher,path.join(home,'.site-bridge/bin/native-host.sh'));
+  assert.equal(result.configFile,path.join(home,'.site-bridge/config/mcp-config.json'));
+  assert.equal(JSON.parse(await fs.readFile(result.configFile,'utf8')).mcpServers['site-bridge'].command,result.mcpLauncher);
   assert.equal(result.extension,path.join(home,'.site-bridge/extension'));
   assert(!(await fs.lstat(result.extension)).isSymbolicLink());
   assert((await fs.readdir(result.extension)).includes('manifest.json'));
@@ -39,7 +44,7 @@ test("分发包安装后无需源码、原分发目录、node_modules 或 nvm，
   const host=JSON.parse(await fs.readFile(path.join(chromeHostDirectory(home),'com.chrome_mcp_bridge.host.json'),'utf8'));
   assert.equal(host.path,result.nativeLauncher);assert.deepEqual(host.allowed_origins,['chrome-extension://'+result.id+'/']);
   const launcher=await fs.readFile(result.mcpLauncher,'utf8');assert(!launcher.includes(payload));assert(!launcher.includes(process.execPath));
-  const installed=path.join(home,'.site-bridge'),before=await fs.readFile(path.join(installed,'node'));
+  const installed=path.join(home,'.site-bridge'),before=await fs.readFile(path.join(installed,'bin/node'));
   assert(!launcher.includes('/current/'));
   assert(!launcher.includes('/releases/'));
   await fs.symlink('releases/old',path.join(installed,'current'));
@@ -47,10 +52,10 @@ test("分发包安装后无需源码、原分发目录、node_modules 或 nvm，
   await fs.writeFile(path.join(installed,'extension','obsolete.js'),'old');
   const metadata=JSON.parse(await fs.readFile(path.join(payload,'release.json'),'utf8'));
   await fs.writeFile(path.join(payload,'release.json'),JSON.stringify({...metadata,arch:'wrong-architecture'}));
-  await assert.rejects(installHost({releaseRoot:payload,home}),/架构/);assert.deepEqual(await fs.readFile(path.join(installed,'node')),before);
+  await assert.rejects(installHost({releaseRoot:payload,home}),/架构/);assert.deepEqual(await fs.readFile(path.join(installed,'bin/node')),before);
   await fs.writeFile(path.join(payload,'release.json'),JSON.stringify(metadata));
   await fs.writeFile(path.join(payload,'node'),'#!/bin/sh\nexit 1\n');
-  await assert.rejects(installHost({releaseRoot:payload,home}));assert.deepEqual(await fs.readFile(path.join(installed,'node')),before);
+  await assert.rejects(installHost({releaseRoot:payload,home}));assert.deepEqual(await fs.readFile(path.join(installed,'bin/node')),before);
   await fs.copyFile(process.execPath,path.join(payload,'node'));
   // Force final registration to fail after replacement, then verify rollback.
   const hostPath=path.join(chromeHostDirectory(home),'com.chrome_mcp_bridge.host.json');
@@ -65,7 +70,7 @@ test("分发包安装后无需源码、原分发目录、node_modules 或 nvm，
   for(const name of ['current','releases','extension/obsolete.js']) await assert.rejects(fs.lstat(path.join(installed,name)),{code:'ENOENT'});
   assert(!(await fs.readdir(installed)).some(name=>name.startsWith('.install-')));
   await fs.rm(payload,{recursive:true,force:true});
-  assert.equal((await run(path.join(installed,'node'),['--version'],{cwd:root,env:{PATH:''}})).stdout.trim(),process.version);
+  assert.equal((await run(path.join(installed,'bin/node'),['--version'],{cwd:root,env:{PATH:''}})).stdout.trim(),process.version);
   const client=new Client({name:'portable-install-test',version:'1'});
   const transport=new StdioClientTransport({command:result.mcpLauncher,args:[],cwd:root,env:{HOME:home,PATH:'',CHROME_MCP_BRIDGE_DIR:path.join(root,'disconnected')}});
   t.after(()=>client.close());await client.connect(transport);
@@ -83,5 +88,33 @@ test("分发包安装后无需源码、原分发目录、node_modules 或 nvm，
   assert((await client.listTools()).tools.some(tool=>tool.name==='get_site_tool'));
   const status=await client.callTool({name:'bridge_status',arguments:{}});
   assert.equal(JSON.parse(status.content[0].text).connected,true);
-  assert(!(await fs.readFile(path.join(home,'.site-bridge/mcp-config.json'),'utf8')).includes(payload));
+  assert(!(await fs.readFile(path.join(home,'.site-bridge/config/mcp-config.json'),'utf8')).includes(payload));
+});
+
+test("旧版根目录升级失败可回滚，成功后保留 socket、日志及用户文件",async t=>{
+  const home=await fs.mkdtemp(path.join(os.tmpdir(),"bridge-upgrade-"));
+  t.after(()=>fs.rm(home,{recursive:true,force:true}));
+  const dir=path.join(home,".site-bridge");
+  const install=()=>installHost({home,releaseRoot:path.resolve("dist")});
+  const legacy=["mcp.sh","native-host.sh","node","mcp-config.json"];
+  const keep=["bridge.sock","logs/mcp-calls.sqlite","config/custom.json","bin/custom"];
+  for(const name of ["logs","config","bin","extension","runtime"]) {
+    await fs.mkdir(path.join(dir,name),{recursive:true});
+  }
+  for(const name of [...legacy,...keep,"extension/old","runtime/old"]) {
+    await fs.writeFile(path.join(dir,name),name);
+  }
+  const registration=path.join(chromeHostDirectory(home),"com.chrome_mcp_bridge.host.json");
+  await fs.mkdir(registration,{recursive:true});
+  await assert.rejects(install());
+  for(const name of [...legacy,...keep,"extension/old","runtime/old"]) {
+    assert.equal(await fs.readFile(path.join(dir,name),"utf8"),name);
+  }
+  await fs.rmdir(registration);
+  const result=await install();
+  assert.equal(result.migrated,true);
+  for(const name of legacy) await assert.rejects(fs.lstat(path.join(dir,name)),{code:"ENOENT"});
+  for(const name of keep) assert.equal(await fs.readFile(path.join(dir,name),"utf8"),name);
+  assert.equal(JSON.parse(await fs.readFile(registration,"utf8")).path,path.join(dir,"bin/native-host.sh"));
+  assert.equal(JSON.parse(await fs.readFile(result.configFile,"utf8")).mcpServers["site-bridge"].command,path.join(dir,"bin/mcp.sh"));
 });
