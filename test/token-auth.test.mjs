@@ -46,7 +46,7 @@ test("固定值独立保存，通用及专用请求附加正确，AI 上下文�
   const api={runtime:{getURL:p=>"chrome-extension://fixture/"+p},storage:{local:{get:async()=>structuredClone(data),set:async v=>Object.assign(data,structuredClone(v))}},permissions:{contains:async()=>true},tabs:{query:async()=>[{id:1,url:(data.siteItems?.find(item=>item.id==="s")?.baseUrl||data.sites[0].baseUrl)+"/",active:true}]},scripting:{executeScript:async({func,args})=>func.name==="pageContextInPage"?[{result:{result:{title:"fixture",storageStructure:[]}}}]:[{result:await vm.runInNewContext("("+func.toString()+")(input)",{input:args[0],location:new URL((data.siteItems?.find(item=>item.id==="s")?.baseUrl||data.sites[0].baseUrl)+"/"),URL,fetch,TextEncoder,TextDecoder,AbortSignal,localStorage:storage(localValues),sessionStorage:storage(sessionValues)})}]}};
   globalThis.chrome=api;t.after(()=>{delete globalThis.chrome;});
   const recorder={headers:async()=>{throw new Error("无需认证不应隐式复用捕获身份");},stop:async()=>({})};
-  const handler=createToolHandler([],()=>recorder);
+  const handler=createToolHandler(()=>recorder);
   await handler("manage",{operation:"workspace"});
   const revision=()=>data.siteConfigs.default.s.revision;
   const save=(auth,value)=>handler("manage",{operation:"save_auth",siteId:"s",revision:revision(),auth,...(value===undefined?{}:{fixedToken:value})});

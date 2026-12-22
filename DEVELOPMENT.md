@@ -14,6 +14,8 @@ AI 客户端通过标准输入输出启动 MCP 服务。MCP 服务通过本地 U
 | 站点概览与用途说明 | [extension/site-overview.js](extension/site-overview.js)、[shared/site-guide.js](shared/site-guide.js) |
 | 安装、Chrome 注册与失败回滚 | [scripts/install-host.mjs](scripts/install-host.mjs) |
 
+站点工具、说明和认证规则按工作空间和站点 ID 独立保存。构建时不加载内置业务接口。工具定义由 [shared/tool-schema.js](shared/tool-schema.js) 校验，通过 `call_site_tool` 调用。已迁移配置中的来源字段只记录历史信息，不参与工具选择。
+
 ## 从源码安装
 
 使用 Node.js 22.12 或更高版本和 npm，已验证版本为 22.14.0。解压 [GitHub 源码](https://github.com/keyleaf/SiteBridge/archive/refs/heads/main.zip)，在包含 `package.json` 的项目根目录依次执行：

@@ -5,7 +5,6 @@ import {BridgeError} from "./errors.js";
 import { z } from "zod";
 import { authSchema } from "./auth.js";
 
-export const genericPackageId = "__generic__";
 const siteId = { type: "string", minLength: 1, description: "list_authorized_sites 返回的站点 ID" };
 const schema = properties => ({ type: "object", properties: { siteId, workspaceId:{type:"string",minLength:1,description:"目标工作空间 ID；从站点搜索结果获取，后续调用保持一致"}, ...properties }, required: ["siteId"], additionalProperties: false });
 const readOnly = { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true };
@@ -49,7 +48,7 @@ export const explorationTools = [
   },
   {
     name: "start_network_capture",
-    description: "开始观察已授权站点所有可访问标签页的后续网络请求（包括已允许扩展访问的无痕页），无需站点包。保留 Chrome 事件原始字段、完整 URL、请求头和请求体（含凭据），不读取响应正文，不自动操作页面。随后在页面打开目标功能或刷新，可发现实际接口。最多保留最近 100 条，10 分钟后自动停止捕获，已有记录保留至手动清空或浏览器会话结束。",
+    description: "开始观察已授权站点所有可访问标签页的后续网络请求（包括已允许扩展访问的无痕页）。保留 Chrome 事件原始字段、完整 URL、请求头和请求体（含凭据），不读取响应正文，不自动操作页面。随后在页面打开目标功能或刷新，可发现实际接口。最多保留最近 100 条，10 分钟后自动停止捕获，已有记录保留至手动清空或浏览器会话结束。",
     inputSchema: schema({}),
     annotations: { ...readOnly, readOnlyHint: false },
   },

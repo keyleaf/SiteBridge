@@ -20,6 +20,6 @@ test('bookmark inputs reject invalid limits and empty queries before reading',as
 });
 test('bookmark built-in works without a workspace and is published as read-only',async t=>{
  const h=fixture();const original=globalThis.chrome;globalThis.chrome=h.api;t.after(()=>{globalThis.chrome=original;});
- const handler=createToolHandler([],undefined,undefined,{forWorkspace(){throw new Error('not needed');},directory(){throw new Error('not needed');}});
+ const handler=createToolHandler(undefined,undefined,{forWorkspace(){throw new Error('not needed');},directory(){throw new Error('not needed');}});
  assert.equal((await handler('search_bookmarks',{q:'nacos'})).total,1);assert.equal(managementTools.find(t=>t.name==='search_bookmarks').annotations.readOnlyHint,true);
 });

@@ -15,7 +15,7 @@ function harness(t, { permission = false, openFails = false } = {}) {
   };
   globalThis.chrome = api; t.after(() => { delete globalThis.chrome; });
   const stopped = [];
-  const handler = createToolHandler([], () => ({ stop: async site => { stopped.push(site.id); } }));
+  const handler = createToolHandler(() => ({ stop: async site => { stopped.push(site.id); } }));
   return { data, opened, stopped, handler, allow: () => { permission = true; }, counters: () => ({ permissionChecks, websiteExecutions }) };
 }
 

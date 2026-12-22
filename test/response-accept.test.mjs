@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import vm from 'node:vm';
-import {requestInPage} from '../extension/package-page.js';
+import {requestInPage} from '../extension/page-request.js';
 
 test('JSON 工具协商 JSON 响应，保留显式 Accept；文本工具不强制 JSON',async()=>{
   const observed=[];

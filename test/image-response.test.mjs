@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {requestOnPage} from "../extension/request-page.js";
-import {requestInPage} from "../extension/package-page.js";
+import {requestInPage} from "../extension/page-request.js";
 import {formatToolResponse} from "../extension/request-hooks.js";
 
 test("图片请求保留原始字节，支持请求钩子的响应转换",async()=>{

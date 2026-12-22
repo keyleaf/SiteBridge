@@ -8,8 +8,8 @@ function fixture(t) {
   const data={sites:[]},stopped=[];let granted=false;
   const api={runtime:{getURL:p=>'chrome-extension://fixture/'+p},storage:{local:{get:async()=>structuredClone(data),set:async v=>Object.assign(data,structuredClone(v))}},permissions:{contains:async()=>granted},tabs:{query:async()=>{throw new Error('must not access website');}}};
   globalThis.chrome=api;t.after(()=>{delete globalThis.chrome;});
-  const store=createSiteStore(()=>api,[]);
-  return {data,store,stopped,grant:()=>{granted=true;},handler:createToolHandler([],()=>({stop:async site=>stopped.push(site.id)}),undefined,store)};
+  const store=createSiteStore(()=>api);
+  return {data,store,stopped,grant:()=>{granted=true;},handler:createToolHandler(()=>({stop:async site=>stopped.push(site.id)}),undefined,store)};
 }
 test('MCP 重命名待授权站点，仅更新名称，不改变工具、认证、归属和启停状态',async t=>{
   const h=fixture(t);const group=await h.store.saveGroup({name:'测试'});

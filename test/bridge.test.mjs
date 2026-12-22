@@ -15,9 +15,8 @@ import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js"
 import { encodeFrame, frameDecoder, maxResponseFrameBytes } from "../src/frames.mjs";
 import { matchesSite, normalizeBaseUrl } from "../extension/site-config.js";
 import { createToolHandler } from "../extension/handlers.js";
-import definitions from "../extension/packages.generated.js";
-import { createRegistry } from "../shared/packages.js";
-import { publicToolName } from "../shared/sites.js";
+import { fixture as sampleConfig } from "./site-fixture.mjs";
+import { publicToolName, parseSiteTool, validateSiteConfig } from "../shared/sites.js";
 import {errorInfo} from "../shared/errors.js";
 import { ToolListChangedNotificationSchema } from "@modelcontextprotocol/sdk/types.js";
 
@@ -56,7 +55,7 @@ test("MCP 客户端到 Native Host、扩展处理器及本地 Nacos 接口闭环
   const work = await fs.mkdtemp(path.join(os.tmpdir(), "cmb-"));
   let requests = 0, mode = "ok", allowPermission = true;
   const stoppedSites = [];
-  const handleTool = createToolHandler(definitions, () => ({ headers: async () => ({}), stop: async site => { stoppedSites.push(site.id); } }));
+  const handleTool = createToolHandler(() => ({ headers: async () => ({}), stop: async site => { stoppedSites.push(site.id); } }));
   const originalContent = "# 保留注释\nspring:\n  password: [invalid-yaml\n  secret: fixture-password\n";
   const fixture = http.createServer((req, res) => {
     requests++;
@@ -98,7 +97,7 @@ test("MCP 客户端到 Native Host、扩展处理器及本地 Nacos 接口闭环
     key() { return "userInfo"; },
     getItem() { return JSON.stringify({ accessToken: "fixture-token" }); },
   };
-  const localData = { sites };
+  const localData = { sites, siteConfigs: { test: structuredClone(sampleConfig) } };
   const openedTabs = [];
   globalThis.chrome = {
     bookmarks:{getTree:async()=>[{id:"1",title:"Work",children:[{id:"2",parentId:"1",title:"Saved Nacos",url:baseUrl}]}]},
@@ -180,7 +179,8 @@ test("MCP 客户端到 Native Host、扩展处理器及本地 Nacos 接口闭环
   assert.equal(JSON.parse(opened.content[0].text).tabId,7);
   assert.equal(JSON.parse(opened.content[0].text).reused,true);
   const args = { siteId: "test", dataId: "iap-context-service.yml", group: "DEFAULT_GROUP", namespace: "" };
-  const result = await call("nacos_read_config", args);
+  const callSite = (name, { siteId, ...input }) => call("call_site_tool", { siteId, name, arguments: input });
+  const result = await callSite("nacos_read_config", args);
   assert(!result.isError);
   const config = JSON.parse(result.content[0].text);
   assert.equal(config.content, originalContent);
@@ -190,39 +190,36 @@ test("MCP 客户端到 Native Host、扩展处理器及本地 Nacos 接口闭环
   assert.equal(config.redacted, false);
   assert(!result.content[0].text.includes("fixture-token"));
   assert.equal(requests, 1);
-  const denied = await call("nacos_read_config", { ...args, siteId: "not-authorized" });
+  const denied = await callSite("nacos_read_config", { ...args, siteId: "not-authorized" });
   assert(denied.isError);
   assert.equal(denied.structuredContent.error.code,"SITE_UNAVAILABLE");
   assert.equal(requests, 1);
   localData.siteItems.find(site => site.id === "test").enabled = false;
-  assert((await call("nacos_read_config", args)).isError);
+  assert((await callSite("nacos_read_config", args)).isError);
   assert.equal(requests, 1);
   localData.siteItems.find(site => site.id === "test").enabled = true;
   allowPermission = false;
-  assert((await call("nacos_read_config", args)).isError);
+  assert((await callSite("nacos_read_config", args)).isError);
   assert.equal(requests, 1);
   allowPermission = true;
   mode = "unauthorized";
-  const expired = await call("nacos_read_config", args);
+  const expired = await callSite("nacos_read_config", args);
   assert(expired.isError);
   assert.equal(expired.structuredContent.error.code,"HTTP_FORBIDDEN");
   assert.equal(expired.structuredContent.error.httpStatus,403);
   assert(expired.content[0].text.includes("登录"));
   assert(!expired.content[0].text.includes("fixture-secret"));
   mode = "html";
-  assert((await call("nacos_read_config", args)).isError);
+  assert((await callSite("nacos_read_config", args)).isError);
   mode = "ok";
   const guide = await call("get_site_guide", { siteId: "test" });
   assert(guide.content[0].text.includes("show=all"));
   assert((await call("get_site_guide", { packageId: "nacos" })).isError);
-  assert.equal(JSON.parse((await call("nacos_list_configs", { siteId: "test" })).content[0].text).totalCount, 1);
+  assert.equal(JSON.parse((await callSite("nacos_list_configs", { siteId: "test" })).content[0].text).totalCount, 1);
   let notifications = 0;
   client.setNotificationHandler(ToolListChangedNotificationSchema, () => { notifications++; });
-  const changed = structuredClone(definitions);
-  const newTool = structuredClone(changed[0].tools.find(tool => tool.name === "nacos_list_configs"));
+  const newTool = structuredClone(sampleConfig.tools.find(tool => tool.name === "nacos_list_configs"));
   newTool.name = "nacos_find_configs";
-  changed[0].version = "0.2.1";
-  changed[0].tools.push(newTool);
   await handleTool("manage", { operation: "save_tool", siteId: "test", revision: localData.siteConfigs.default.test.revision, tool: newTool });
   assert.equal(notifications,0,"站点工具变化不影响固定 MCP 目录");
   const exposed = publicToolName("test", "nacos_find_configs");
@@ -240,13 +237,12 @@ test("MCP 客户端到 Native Host、扩展处理器及本地 Nacos 接口闭环
   const added = await call(exposed, { siteId: "test" });
   assert(!added.isError);
   assert.equal(JSON.parse(added.content[0].text).totalCount, 1);
-  changed[0].tools = changed[0].tools.filter(tool => tool.name !== "nacos_read_config");
   await handleTool("manage", { operation: "delete_tool", siteId: "test", revision: localData.siteConfigs.default.test.revision, name: "nacos_read_config" });
-  assert((await call("nacos_read_config", args)).isError);
+  assert((await callSite("nacos_read_config", args)).isError);
   const authRevision = localData.siteConfigs.default.test.revision;
   assert(!(await call("save_site_tools", { siteId: "test", revision: authRevision, tools: [], auth: null })).isError);
   assert((await call(exposed, { siteId: "test" })).isError);
-  assert(!(await call("save_site_tools", { siteId: "test", revision: authRevision + 1, tools: [], auth: definitions[0].auth })).isError);
+  assert(!(await call("save_site_tools", { siteId: "test", revision: authRevision + 1, tools: [], auth: sampleConfig.auth })).isError);
   assert(!(await call(exposed, { siteId: "test" })).isError);
   assert((await client.listTools()).tools.some(tool => tool.name === "bridge_status"));
   assert(!(await call("bridge_status")).isError);
@@ -325,40 +321,36 @@ test("本地服务未连接时返回可恢复错误", async () => {
   }
 });
 
-test("站点包支持修改方法并拒绝越界地址、工具名冲突和未声明参数", () => {
+test("站点工具支持修改方法并拒绝越界地址、工具名冲突和未声明参数", () => {
   function changed(mutator) {
-    const copy = structuredClone(definitions);
-    mutator(copy[0].tools[0]);
+    const copy = structuredClone(sampleConfig);
+    mutator(copy.tools[0]);
     return copy;
   }
-  assert.doesNotThrow(() => createRegistry(changed(tool => { tool.request.method = "POST"; })));
-  assert.throws(() => createRegistry(changed(tool => { tool.request.path = "https://other.example/read"; })));
-  assert.throws(() => createRegistry(changed(tool => { tool.request.path = "/../secret"; })));
-  assert.throws(() => createRegistry(changed(tool => { tool.name = "bridge_status"; })));
-  assert.throws(() => createRegistry(changed(tool => { tool.request.query.accessToken = { parameter: "dataId" }; })));
-  assert.throws(() => createRegistry(changed(tool => { tool.request.query.extra = { parameter: "unknown" }; })));
-  const copy = structuredClone(definitions);
-  copy[0].tools.push(copy[0].tools[0]);
-  assert.throws(() => createRegistry(copy));
-  const registry = createRegistry(definitions);
-  assert.throws(() => registry.parseTool("nacos_list_configs", { siteId: "test", pageSize: 101 }));
-  assert.throws(() => registry.parseTool("nacos_list_configs", { siteId: "test", unknown: "value" }));
+  assert.doesNotThrow(() => validateSiteConfig(changed(tool => { tool.request.method = "POST"; })));
+  assert.throws(() => validateSiteConfig(changed(tool => { tool.request.path = "https://other.example/read"; })));
+  assert.throws(() => validateSiteConfig(changed(tool => { tool.request.path = "/../secret"; })));
+  assert.throws(() => validateSiteConfig(changed(tool => { tool.name = "bridge_status"; })));
+  assert.throws(() => validateSiteConfig(changed(tool => { tool.request.query.accessToken = { parameter: "dataId" }; })));
+  assert.throws(() => validateSiteConfig(changed(tool => { tool.request.query.extra = { parameter: "unknown" }; })));
+  const copy = structuredClone(sampleConfig);
+  copy.tools.push(copy.tools[0]);
+  assert.throws(() => validateSiteConfig(copy));
+  const list = sampleConfig.tools.find(tool => tool.name === "nacos_list_configs");
+  assert.throws(() => parseSiteTool(list, { pageSize: 101 }));
+  assert.throws(() => parseSiteTool(list, { unknown: "value" }));
 });
 
-test("工具不能借用其他包授权的连接", async () => {
-  const copy = structuredClone(definitions);
-  const other = structuredClone(copy[0]);
-  other.id = "other";
-  other.legacySiteDefault = false;
-  other.tools = other.tools.map(tool => ({ ...tool, name: tool.name.replace("nacos_", "other_") }));
-  copy.push(other);
-  const handler = createToolHandler(copy);
-  const data = { sites: [{ id: "test", enabled: true, packageId: "nacos", baseUrl: "https://example.com/nacos" }] };
+test("工具不能借用其他站点授权的连接", async () => {
+  const handler = createToolHandler();
+  const data = { sites: ["test", "other"].map(id => ({id, name:id, enabled:true, baseUrl:"https://" + id + ".example.com"})),
+    siteConfigs: { test: structuredClone(sampleConfig), other: structuredClone(sampleConfig) } };
+  data.siteConfigs.other.tools[0].name = "other_read_config";
   globalThis.chrome = {
     storage: { local: { get: async () => structuredClone(data), set: async values => Object.assign(data, structuredClone(values)), remove:async keys=>{for(const key of [].concat(keys))delete data[key];} } },
     permissions: { contains: async () => true },
   };
   try {
-    await assert.rejects(handler("call_tool", { name: "other_read_config", arguments: { siteId: "test", dataId: "test.yml" } }), /不属于/);
+    await assert.rejects(handler("call_tool", { name: publicToolName("other", "other_read_config"), arguments: { siteId: "test", dataId: "test.yml" } }), /不属于/);
   } finally { delete globalThis.chrome; }
 });

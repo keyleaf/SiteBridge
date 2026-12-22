@@ -34,7 +34,7 @@ test("站点工具通过正常入口执行新增编辑删除和多种请求体�
     } },
   };
   t.after(() => { delete globalThis.chrome; });
-  const handler = createToolHandler([], () => ({ headers: async (site, tab, method) => { usedMethods.push(method); return {}; } }));
+  const handler = createToolHandler(() => ({ headers: async (site, tab, method) => { usedMethods.push(method); return {}; } }));
   const template = {
     name: "create_item", description: "新增", enabled: true,
     inputSchema: { type: "object", properties: { id: { type: "string" }, payload: { type: "object", additionalProperties: true } }, required: ["id", "payload"], additionalProperties: false },

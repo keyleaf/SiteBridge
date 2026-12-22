@@ -5,11 +5,10 @@ import {errorInfo} from "../shared/errors.js";
 import { createDefaultHandler } from "./handlers.js";
 import { createHostAuthorization } from "./host-authorization.js";
 import { createSiteStore } from "./site-store.js";
-import definitions from "./packages.generated.js";
 
 void chrome.storage.local.setAccessLevel({ accessLevel: "TRUSTED_CONTEXTS" }).catch(() => {});
 
-const store = createSiteStore(() => chrome, definitions);
+const store = createSiteStore(() => chrome);
 const cloudSync=createCloudSync(chrome,store,{stop:site=>getNetworkRecorder().stop(site)});
 const authorization = createHostAuthorization(chrome, store);
 authorization.register();

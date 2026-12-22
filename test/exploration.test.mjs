@@ -5,7 +5,7 @@ import { once } from "node:events";
 import vm from "node:vm";
 import { createNetworkRecorder, bodyShape } from "../extension/network-recorder.js";
 import { createToolHandler } from "../extension/handlers.js";
-import { resolveEndpoint, parseExploration, genericPackageId } from "../shared/exploration.js";
+import { resolveEndpoint, parseExploration, explorationTools } from "../shared/exploration.js";
 
 function browser(site) {
   const session = {}, local = { sites: [site] };
@@ -48,7 +48,7 @@ test("通用请求拒绝跨域、目录穿越、凭据参数及未定义参数",
 });
 
 test("捕获跨刷新保留完整请求，过滤越界请求，原始字节可还原，记录有界并过期", async () => {
-  const site = { id: "generic", enabled: true, packageId: genericPackageId, baseUrl: "https://site.test/app" };
+  const site = { id: "generic", enabled: true, baseUrl: "https://site.test/app" };
   const b = browser(site);
   let clock = 1000;
   let recorder = createNetworkRecorder(b.api, () => clock);
@@ -110,7 +110,7 @@ test("捕获停止、签名样本与权限撤销均阻止错误复用", async ()
   assert.equal(bodyShape({ raw: [{ bytes: new Uint8Array(70000).buffer }] }).kind, "unavailable");
 });
 
-test("无站点包也能捕获并实际请求接口，支持修改请求，响应和重定向有边界", async t => {
+test("通用站点可捕获并实际请求接口，支持修改请求，响应和重定向有边界", async t => {
   const hits = [];
   const fixture = http.createServer(async (req, res) => {
     let body = "";
@@ -126,15 +126,16 @@ test("无站点包也能捕获并实际请求接口，支持修改请求，响�
   fixture.listen(0, "127.0.0.1");
   await once(fixture, "listening");
   t.after(() => fixture.close());
-  const site = { id: "test", name: "通用站点", enabled: true, packageId: genericPackageId,
+  const site = { id: "test", name: "通用站点", enabled: true,
     baseUrl: "http://127.0.0.1:" + fixture.address().port + "/app" };
   const b = browser(site), recorder = createNetworkRecorder(b.api);
-  const handler = createToolHandler([], () => recorder);
+  const handler = createToolHandler(() => recorder);
   globalThis.chrome = b.api;
   t.after(() => { delete globalThis.chrome; });
   const call = (name, args = {}) => handler("call_tool", { name, arguments: { siteId: site.id, ...args } });
   assert.equal((await handler("list_sites")).sites[0].siteId, site.id);
-  assert.equal((await handler("list_tools")).tools.length, 11);
+  assert.deepEqual((await handler("list_tools")).tools, explorationTools);
+  assert.equal((await call("list_site_tools")).total, 0);
   await assert.rejects(call("nacos_read_config", { dataId: "a" }));
   await call("start_network_capture");
   const detail = { tabId: 12, frameId: 0, requestId: "auth", url: site.baseUrl + "/api", method: "GET" };
@@ -191,6 +192,7 @@ test("无站点包也能捕获并实际请求接口，支持修改请求，响�
 
 
   await handler("manage",{operation:"save_auth",siteId:site.id,revision:(await handler("manage",{operation:"workspace"})).configs[site.id].revision,auth:null});
+  expectedTab = 12; // 清除捕获认证后使用当前活动页签。
   await assert.rejects(call("site_request", { path: "/redirect" }), /重定向/);
   assert(!hits.some(hit => hit.path === "/outside"));
   assert.equal((await call("site_request", { path: "/large" })).body.length, 2 * 1024 * 1024);

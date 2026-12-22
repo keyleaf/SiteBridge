@@ -3,14 +3,14 @@ import assert from 'node:assert/strict';
 import vm from 'node:vm';
 import {createToolHandler} from '../extension/handlers.js';
 import {BridgeError,errorInfo,executionResult} from '../shared/errors.js';
-import {requestInPage} from '../extension/package-page.js';
+import {requestInPage} from '../extension/page-request.js';
 import {requestOnPage} from '../extension/request-page.js';
 
 test('分析证据可复用，分批保存返回确认与新修订，冲突不误报等待或部分保存',async t=>{
   const baseUrl='https://site.test/app';let reads=0;
   const data={sites:[{id:'s',name:'test',baseUrl,enabled:true,allowWrite:false}]};
   globalThis.chrome={runtime:{getURL:p=>'chrome-extension://fixture/'+p},storage:{local:{get:async()=>structuredClone(data),set:async value=>Object.assign(data,structuredClone(value))}},permissions:{contains:async()=>true},tabs:{query:async()=>[{id:1,url:baseUrl+'/',active:true}]},scripting:{executeScript:async()=>{reads++;return [{result:{result:{url:baseUrl+'/',storageStructure:[]}}}];}}};t.after(()=>{delete globalThis.chrome;});
-  const handler=createToolHandler([],()=>({list:async()=>({active:false,requests:[]})}));
+  const handler=createToolHandler(()=>({list:async()=>({active:false,requests:[]})}));
   const call=(name,args={})=>handler('call_tool',{name,arguments:{siteId:'s',...args}});
   const overview=await call('analyze_site');assert.equal(reads,0);assert.equal(overview.evidence.revision,1);assert.equal(overview.loginStatus,'unknown');assert(overview.instruction.includes('TLS_CERTIFICATE_ERROR'));assert(overview.instruction.includes('部分结果当作总数'));assert(overview.instruction.includes('临时查询不默认触发保存工具'));
   const evidence=await call('get_site_context',{sections:['page','auth','templates']});

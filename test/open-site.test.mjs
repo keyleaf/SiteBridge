@@ -16,7 +16,7 @@ function fixture(t) {
       update:async(id,options)=>{activated.push({id,...options});const tab=tabs.find(t=>t.id===id);Object.assign(tab,options);return tab;}},
   };
   t.after(()=>{delete globalThis.chrome;});
-  const handler=createToolHandler([]);
+  const handler=createToolHandler();
   return {data,tabs,created,activated,handler,revoke:()=>{permission=false;}};
 }
 

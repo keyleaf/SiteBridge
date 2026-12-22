@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { toolSchema, validateToolDefinition } from "../shared/packages.js";
+import { toolSchema, validateToolDefinition } from "../shared/tool-schema.js";
 
 test("站点工具允许根路径，仍拒绝越界路径", () => {
   const definition = {

@@ -1,7 +1,7 @@
 import { parseToolArguments } from "./input-schema.js";
 import { z } from "zod";
-import { normalizeAuth, validateAuth } from "./auth.js";
-import { toolSchema, authSchema, toolInputSchema, validateToolDefinition } from "./packages.js";
+import { authSchema, normalizeAuth, validateAuth } from "./auth.js";
+import { toolSchema, toolInputSchema, validateToolDefinition } from "./tool-schema.js";
 import { explorationTools } from "./exploration.js";
 import { managementTools } from "./management-tools.js";
 

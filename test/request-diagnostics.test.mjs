@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import vm from 'node:vm';
 import {requestOnPage} from '../extension/request-page.js';
-import {requestInPage} from '../extension/package-page.js';
+import {requestInPage} from '../extension/page-request.js';
 import {createRequestDiagnostics} from '../extension/request-diagnostics.js';
 import {executionResult,errorInfo} from '../shared/errors.js';
 
@@ -76,7 +76,7 @@ test('实际请求入口返回 TLS 分类，后续显式请求仍可正常执行
     if(calls===1){requestDiagnostics.observe('error',{url:String(url),method:options.method,tabId:1,frameId:0,initiator:'https://fixture.test',requestId:'cert',timeStamp:Date.now(),error:'net::ERR_CERT_DATE_INVALID'});throw new TypeError('Failed to fetch');}
     return new Response('{}',{status:200});
   };
-  const handler=createToolHandler([]),call=()=>handler('call_tool',{name:'site_request',arguments:{siteId:'s',path:'/api'}});
+  const handler=createToolHandler(),call=()=>handler('call_tool',{name:'site_request',arguments:{siteId:'s',path:'/api'}});
   await assert.rejects(call(),error=>errorInfo(error).code==='TLS_CERTIFICATE_ERROR');assert.equal(calls,1);
   assert.equal((await call()).status,200);assert.equal(calls,2);
 });

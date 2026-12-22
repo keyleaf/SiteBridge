@@ -13,7 +13,6 @@ import { groupPath } from "../shared/groups.js";
 import { BridgeError, errorInfo, executionResult, classifyRequestFailure } from "../shared/errors.js";
 import { z } from "zod";
 import { managementTools, siteSetupNotice } from "../shared/management-tools.js";
-import definitions from "./packages.generated.js";
 import { publicToolName, parseSiteTool } from "../shared/sites.js";
 import { explorationTools, parseExploration, resolveEndpoint } from "../shared/exploration.js";
 import { createSiteStore } from "./site-store.js";
@@ -21,13 +20,13 @@ import { matchesSite, permissionPattern, normalizeBaseUrl } from "./site-config.
 import { createSiteOpener } from "./site-opener.js";
 import { prepareAuth, redactAuth } from "./request-auth.js";
 import { runScript } from "./script-runner.js";
-import { requestInPage } from "./package-page.js";
+import { requestInPage } from "./page-request.js";
 import { requestOnPage } from "./request-page.js";
 import { pageContextInPage } from "./page-context.js";
 import { getNetworkRecorder } from "./network-recorder.js";
 
-function createScopedToolHandler(packages, recorderProvider = getNetworkRecorder, hostAuthorization, siteStore) {
-  const store = siteStore || createSiteStore(() => chrome, packages);
+function createScopedToolHandler(recorderProvider = getNetworkRecorder, hostAuthorization, siteStore) {
+  const store = siteStore || createSiteStore(() => chrome);
   const downloads = createDownloads(chrome);
   const openSite = createSiteOpener(() => chrome);
   async function selectTab(site, tabId) {
@@ -253,10 +252,8 @@ function createScopedToolHandler(packages, recorderProvider = getNetworkRecorder
     }
     if (action === "list_tools") return {
       managementTools,
-      tools: [
-      ...explorationTools,
-
-    ] };
+      tools: explorationTools,
+    };
     if (action === "get_site_guide") {
       const args = z.fromJSONSchema(managementTools.find(tool => tool.name === "get_site_guide").inputSchema).parse(params);
       const site = sites.find(site => site.id === args.siteId);
@@ -371,8 +368,7 @@ function createScopedToolHandler(packages, recorderProvider = getNetworkRecorder
         contentType: args.contentType, authQuery: auth.query, authHeaders: auth.headers });
       return { siteId: site.id, path: args.path, method: args.method, ...redactAuth(result, auth.privateValues) };
     }
-    const tool = config.tools.find(tool => publicToolName(site.id, tool.name) === params.name
-      || (config.source.kind === "legacy" && tool.name === params.name));
+    const tool = config.tools.find(tool => publicToolName(site.id, tool.name) === params.name);
     if (!tool || !tool.enabled) throw new BridgeError("TOOL_UNAVAILABLE","工具不存在、已停用或不属于本站点",{phase:"configuration",outcome:"not_executed"});
     const args = parseSiteTool(tool, params.arguments);
     // Hook capabilities are scoped to this invocation and never persisted.
@@ -519,12 +515,12 @@ function createScopedToolHandler(packages, recorderProvider = getNetworkRecorder
   }
   return handleTool;
 }
-export function createToolHandler(packages,recorderProvider=getNetworkRecorder,hostAuthorization,siteStore){
-  const root=siteStore||createSiteStore(()=>chrome,packages),handlers=new Map();
-  const forSpace=id=>{if(!handlers.has(id))handlers.set(id,createScopedToolHandler(packages,recorderProvider,hostAuthorization,root.forWorkspace(id)));return handlers.get(id);};
+export function createToolHandler(recorderProvider=getNetworkRecorder,hostAuthorization,siteStore){
+  const root=siteStore||createSiteStore(()=>chrome),handlers=new Map();
+  const forSpace=id=>{if(!handlers.has(id))handlers.set(id,createScopedToolHandler(recorderProvider,hostAuthorization,root.forWorkspace(id)));return handlers.get(id);};
   return async function dispatchWorkspace(action,params={}){
     if(action==='search_bookmarks')return searchBookmarks(chrome,params);
-    if(!root.forWorkspace)return createScopedToolHandler(packages,recorderProvider,hostAuthorization,root)(action,params);
+    if(!root.forWorkspace)return createScopedToolHandler(recorderProvider,hostAuthorization,root)(action,params);
     if (action === "list_tools" || action === "site_overview") {
       const overview = await siteOverview(await root.load(), chrome.permissions);
       if (action === "site_overview") return overview;
@@ -569,7 +565,7 @@ export function createToolHandler(packages,recorderProvider=getNetworkRecorder,h
       if(requested!==undefined)throw new Error('找不到指定的工作空间');
       if(action==='list_sites')return {workspace:null,defaultWorkspaceId:state.defaultWorkspaceId,total:0,offset:0,limit:params.limit??20,hasMore:false,sites:[],workspaces:state.workspaces,nextAction:'请先创建工作空间'};
       if(action==='list_groups')return {total:0,groups:[]};
-      if(action==='status')return createScopedToolHandler(packages,recorderProvider,hostAuthorization,root)(action,params);
+      if(action==='status')return createScopedToolHandler(recorderProvider,hostAuthorization,root)(action,params);
       throw new Error('找不到工作空间，请提供 workspaceId');
     }
     // The handler and store are bound to an immutable scope for this invocation.
@@ -578,5 +574,5 @@ export function createToolHandler(packages,recorderProvider=getNetworkRecorder,h
     return result&&typeof result==='object'&&!Array.isArray(result)?{...result,workspaceId:space.id,...(subscription?{configurationReadOnly:true,subscription:subscription.name}:{}),...(action==='list_sites'&&!result.total?{workspaces:state.workspaces}:{})}:result;
   };
 }
-export const handleTool = createToolHandler(definitions);
-export function createDefaultHandler(hostAuthorization, siteStore) { return createToolHandler(definitions, getNetworkRecorder, hostAuthorization, siteStore); }
+export const handleTool = createToolHandler();
+export function createDefaultHandler(hostAuthorization, siteStore) { return createToolHandler(getNetworkRecorder, hostAuthorization, siteStore); }

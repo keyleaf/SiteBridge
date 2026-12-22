@@ -5,7 +5,7 @@ import {validateSiteItems,splitSiteItems,patchSiteItems} from '../shared/site-it
 import {exportTransfer,serializeTransfer,parseTransfer,mergeTransfer} from '../shared/transfer.js';
 const group=(id,parentId='',workspaceId='w')=>({id,name:id,type:'group',parentId,workspaceId});
 const site=(id,parentId='',workspaceId='w')=>({id,name:id,type:'site',parentId,workspaceId,baseUrl:'https://'+id+'.test',enabled:false,allowWrite:false});
-function harness(data){const api={storage:{local:{get:async()=>structuredClone(data),set:async values=>Object.assign(data,structuredClone(values)),remove:async keys=>{for(const k of keys)delete data[k];}}},permissions:{contains:async()=>false}};return createSiteStore(()=>api,[]);}
+function harness(data){const api={storage:{local:{get:async()=>structuredClone(data),set:async values=>Object.assign(data,structuredClone(values)),remove:async keys=>{for(const k of keys)delete data[k];}}},permissions:{contains:async()=>false}};return createSiteStore(()=>api);}
 test('migration preserves IDs, tree, credentials and order; old keys removed, restart uses siteItems',async()=>{
  const data={sites:[{id:'s',name:'S',baseUrl:'https://s.test',enabled:false,groupId:'g'}],siteGroups:[{id:'g',name:'G'}],siteCredentials:{s:{value:'secret'}}};
  const store=harness(data),state=await store.load();assert.deepEqual(data.siteItems.map(x=>[x.id,x.type,x.parentId]),[['g','group',''],['s','site','g']]);assert.equal(data.sites,undefined);assert.equal(data.siteGroups,undefined);assert.equal(data.siteCredentials.default.s.value,'secret');assert.deepEqual((await harness(data).load()).siteItems,state.siteItems);

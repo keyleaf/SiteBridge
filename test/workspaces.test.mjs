@@ -11,8 +11,8 @@ test("旧站点归入默认空间，跨空间同地址独立，删除末个空�
   }},permissions:{contains:async () => true}};
   globalThis.chrome = api;
   t.after(() => { delete globalThis.chrome; });
-  const store = createSiteStore(() => api,[]);
-  const handle = createToolHandler([],undefined,undefined,store);
+  const store = createSiteStore(() => api);
+  const handle = createToolHandler(undefined,undefined,store);
   const search = args => handle("list_sites",args);
   const initial = await store.load();
   assert.equal(initial.sites[0].workspaceId, initial.defaultWorkspaceId);
@@ -34,7 +34,7 @@ test('工作空间排序通过管理入口持久保存，校验完整列表且�
   const data={workspaces:[{id:'default',name:'默认'},{id:'team',name:'团队'},{id:'sub',name:'订阅'}],defaultWorkspaceId:'team',siteItems:[]};
   const api={storage:{local:{get:async()=>structuredClone(data),set:async values=>Object.assign(data,structuredClone(values))}},permissions:{contains:async()=>true}};
   globalThis.chrome=api;t.after(()=>{delete globalThis.chrome;});
-  const store=createSiteStore(()=>api,[]),handle=createToolHandler([],undefined,undefined,store);
+  const store=createSiteStore(()=>api),handle=createToolHandler(undefined,undefined,store);
   await store.load();
   const initial=structuredClone(data);
   await handle('manage',{operation:'reorder_workspaces',workspaceIds:['sub','default','team']});
@@ -55,7 +55,7 @@ test('配置锁拦截管理和导入写入，仅个人备份携带锁状态', as
     get:async()=>structuredClone(data),
     set:async values=>Object.assign(data,structuredClone(values)),
   }}};
-  const store = createSiteStore(()=>api,[]);
+  const store = createSiteStore(()=>api);
   await store.load();
   await store.setWorkspaceLock('default',true);
   const scoped = store.forWorkspace('default');

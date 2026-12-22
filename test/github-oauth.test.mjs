@@ -39,10 +39,10 @@ test('OAuth result connects through cloud service, expires and refreshes without
   if(url.endsWith('/access_token')){const form=new URLSearchParams(options.body);assert.equal(form.has('client_secret'),false);return Response.json(form.get('grant_type')==='refresh_token'?{access_token:'new-oauth-secret',refresh_token:'new-refresh-secret',expires_in:28800,refresh_token_expires_in:100000,scope:'gist'}:{access_token:'oauth-secret',refresh_token:'refresh-secret',expires_in:28800,refresh_token_expires_in:100000,scope:'gist'});}
   if(url==='https://api.github.com/user')return Response.json({login:'same-user',id:123});if(url.startsWith('https://api.github.com/gists?'))return Response.json([]);throw new Error('Unexpected URL');
  };
- const sync=createCloudSync(h.api,createSiteStore(()=>h.api,[]),{fetcher});const pending=await sync('oauth_start',{});h.session.githubDeviceAuthorization.nextPollAt=0;assert.deepEqual(await sync('oauth_poll',{attemptId:pending.attemptId}),{connected:true});
+ const sync=createCloudSync(h.api,createSiteStore(()=>h.api),{fetcher});const pending=await sync('oauth_start',{});h.session.githubDeviceAuthorization.nextPollAt=0;assert.deepEqual(await sync('oauth_poll',{attemptId:pending.attemptId}),{connected:true});
  assert.equal(h.local.cloudSync.token,'oauth-secret');assert.equal(h.local.cloudSync.refreshToken,'refresh-secret');assert.equal(h.local.cloudSync.authMethod,'oauth');assert.equal(h.session.githubDeviceAuthorization,undefined);
  const status=await sync('status');assert.doesNotMatch(JSON.stringify(status),/oauth-secret|refresh-secret|device-secret/);h.local.cloudSync.tokenExpiresAt=Date.now()-1;await sync('plan');assert.equal(h.local.cloudSync.token,'new-oauth-secret');assert.equal(h.local.cloudSync.refreshToken,'new-refresh-secret');
- const backup=await createSiteStore(()=>h.api,[]).cloudSnapshot();assert.doesNotMatch(JSON.stringify(backup),/oauth-secret|refresh-secret/);assert.ok(calls.some(c=>new URLSearchParams(c.options.body).get('grant_type')==='refresh_token'));
+ const backup=await createSiteStore(()=>h.api).cloudSnapshot();assert.doesNotMatch(JSON.stringify(backup),/oauth-secret|refresh-secret/);assert.ok(calls.some(c=>new URLSearchParams(c.options.body).get('grant_type')==='refresh_token'));
 });
 test('cancellation during account verification keeps old connection intact',async()=>{
  const h=fixture();h.local.cloudSync={token:'old-token',account:'old-user'};let completeUser;

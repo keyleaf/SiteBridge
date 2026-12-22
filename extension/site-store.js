@@ -7,7 +7,6 @@ import { toSiteItems, splitSiteItems, patchSiteItems, validateSiteItems } from "
 import { mergeTransfer } from "../shared/transfer.js";
 import { groupBranch, groupChain, validateGroupParent } from "../shared/groups.js";
 import {BridgeError} from "../shared/errors.js";
-import { createConfiguredRegistry } from "../shared/configuration.js";
 import { newSiteConfig, validateSiteConfig, siteToolSchema, cleanToolNotes } from "../shared/sites.js";
 import { normalizeBaseUrl, permissionPattern } from "./site-config.js";
 import { z } from "zod";
@@ -16,7 +15,7 @@ import { fixedTokenSchema } from "../shared/auth.js";
 const siteGuideInput = z.string().max(SITE_GUIDE_LIMIT);
 const initialSpace = "default";
 const inputSite = z.object({ id: z.string().min(1), name: z.string().trim().min(1).max(80), baseUrl: z.string(), enabled: z.boolean(), allowWrite: z.boolean(), groupId:z.string().max(80).optional(), workspaceId:z.string().optional() }).strict();
-function createScopedSiteStore(apiProvider, definitions) {
+function createScopedSiteStore(apiProvider) {
   let queue = Promise.resolve();
   const serial = fn => { const job = queue.then(fn); queue = job.catch(() => {}); return job; };
   async function write(values) {
@@ -30,7 +29,7 @@ function createScopedSiteStore(apiProvider, definitions) {
   }
   async function load() {
     const api = apiProvider();
-    const state = await api.storage.local.get(["siteItems", "sites", "siteConfigs", "packageOverrides", "legacyMigrationBackup", "siteGroups", "workspaces", "defaultWorkspaceId"]);
+    const state = await api.storage.local.get(["siteItems", "sites", "siteConfigs", "siteGroups", "workspaces", "defaultWorkspaceId"]);
     if(state.siteItems!==undefined){
       validateSiteItems(state.siteItems);
       const projections=splitSiteItems(state.siteItems);state.sites=projections.sites;state.siteGroups=projections.groups;
@@ -50,22 +49,16 @@ function createScopedSiteStore(apiProvider, definitions) {
       if (Object.hasOwn(config,"requestMode")) {delete config.requestMode;removedNamespace=true;}
       if (Object.hasOwn(config, "namespace")) { delete config.namespace; removedNamespace = true; }
     }
-    const missing = sites.filter(site => !configs[site.id]);
-    if (missing.length) {
-      const registry = createConfiguredRegistry(definitions, state.packageOverrides || {});
-      for (const site of missing) {
-        const pkg = registry.packageForSite(site);
-        if (site.packageId && site.packageId !== "__generic__" && !pkg) throw new Error("旧站点包缺失，未迁移：" + site.name);
-        configs[site.id] = newSiteConfig(pkg ? { tools: pkg.tools, guide: pkg.guide, auth: pkg.auth,
-          source: { kind: "legacy", packageId: pkg.id, packageVersion: pkg.version } } : {});
-      }
-      for (const site of sites) configs[site.id] = validateSiteConfig(configs[site.id]);
-      const data = { siteConfigs: configs };
-      if (!state.legacyMigrationBackup) data.legacyMigrationBackup = { time: new Date().toISOString(), sites, packageOverrides: state.packageOverrides || {} };
-      // 全部生成并校验通过后一次写入；保留旧键和备份，不逐站点提交。
-      await api.storage.local.set(data);
-    }
+    let initialized = false;
     for (const site of sites) {
+      if (!Object.hasOwn(configs, site.id)) {
+        // Never replace an unmigrated site with an empty configuration.
+        if (site.packageId && site.packageId !== "__generic__") {
+          throw new Error("缺少独立站点配置，请先用旧版完成迁移：" + site.name);
+        }
+        configs[site.id] = newSiteConfig();
+        initialized = true;
+      }
       configs[site.id] = validateSiteConfig(configs[site.id]);
     }
     const migrated = sites.filter(site => configs[site.id].draft);
@@ -84,7 +77,7 @@ function createScopedSiteStore(apiProvider, definitions) {
     })) {
       await api.storage.local.set({ siteConfigs: configs });
     }
-    if (removedNamespace || removedVerificationNotes) {
+    if (initialized || removedNamespace || removedVerificationNotes) {
       await api.storage.local.set({ siteConfigs: configs });
     }
     for(const site of sites) if(!groups.some(group=>group.id===site.groupId && group.workspaceId===site.workspaceId)) site.groupId="";
@@ -301,10 +294,7 @@ function createScopedSiteStore(apiProvider, definitions) {
       const {siteCredentials = {}} = await apiProvider().storage.local.get(["siteCredentials"]);
       for (const site of removedSites) { delete state.configs[site.id]; delete siteCredentials[site.id]; }
       await beforeDelete(removedSites);
-      const {legacyMigrationBackup} = await apiProvider().storage.local.get("legacyMigrationBackup");
-      const removedIds = new Set(removedSites.map(site => site.id));
-      const backup = legacyMigrationBackup ? {legacyMigrationBackup:{...legacyMigrationBackup,sites:(legacyMigrationBackup.sites || []).filter(site => !removedIds.has(site.id))}} : {};
-      await write({siteGroups:state.groups.filter(group => !branch.has(group.id)),sites:state.sites.filter(site => !branch.has(site.groupId)),siteConfigs:state.configs,siteCredentials,...backup});
+      await write({siteGroups:state.groups.filter(group => !branch.has(group.id)),sites:state.sites.filter(site => !branch.has(site.groupId)),siteConfigs:state.configs,siteCredentials});
       return {deleted:true,cascade:true,parentId,groupCount:preview.groupCount,siteCount:preview.siteCount,toolCount:preview.toolCount};
     }),
     reorderGroups: (ids, workspaceId)=>serial(async()=>{
@@ -439,9 +429,9 @@ function createScopedSiteStore(apiProvider, definitions) {
   };
 }
 
-export function createSiteStore(apiProvider,definitions){
+export function createSiteStore(apiProvider){
   const cache=new Map();
-  function inner(id){if(!cache.has(id))cache.set(id,createScopedSiteStore(()=>workspaceAPI(apiProvider(),id),definitions));return cache.get(id);}
+  function inner(id){if(!cache.has(id))cache.set(id,createScopedSiteStore(()=>workspaceAPI(apiProvider(),id)));return cache.get(id);}
   const run=fn=>serializeStorage(apiProvider(),fn);
   async function invoke(id,key,args,raw){
     if(raw.lockedWorkspaceIds?.includes(id)) {

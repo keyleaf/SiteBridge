@@ -51,12 +51,12 @@ test('保存、查询、重载完整保留 Schema；MCP 调用非法 enum 在发
   const data={sites:[]};let requests=0;
   const api={storage:{local:{get:async()=>structuredClone(data),set:async v=>Object.assign(data,structuredClone(v))}},permissions:{contains:async()=>true},tabs:{query:async()=>{requests++;return [];}}};
   globalThis.chrome=api;t.after(()=>{delete globalThis.chrome;});
-  const store=createSiteStore(()=>api,[]);const {site}=await store.createPending({name:'站点',baseUrl:'https://fixture.test'});
+  const store=createSiteStore(()=>api);const {site}=await store.createPending({name:'站点',baseUrl:'https://fixture.test'});
   await store.enablePending(site.id,site.baseUrl);
   const schema=wrap({resource:{type:'string',enum:['pod','service'],'x-label':'保留扩展注解'}});
   const saved={...tool(schema),execution:undefined,request:{method:'GET',path:'/query',query:{resource:{parameter:'resource'}}},response:{format:'json'}};
   await store.saveTool(site.id,(await store.load()).configs[site.id].revision,undefined,saved);
-  const handler=createToolHandler([],undefined,undefined,store);
+  const handler=createToolHandler(undefined,undefined,store);
   const definition=await handler('call_tool',{name:'get_site_tool',arguments:{siteId:site.id,name:'query'}});
   assert.deepEqual(definition.tool.inputSchema,schema);
   await assert.rejects(handler('call_tool',{name:'call_site_tool',arguments:{siteId:site.id,name:'query',arguments:{resource:'secret'}}}),e=>{

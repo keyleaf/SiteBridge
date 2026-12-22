@@ -5,7 +5,7 @@ import vm from "node:vm";
 import http from "node:http";
 import { once } from "node:events";
 import { Worker } from "node:worker_threads";
-import { toolSchema, validateToolDefinition } from "../shared/packages.js";
+import { toolSchema, validateToolDefinition } from "../shared/tool-schema.js";
 import { createToolHandler } from "../extension/handlers.js";
 import { siteToolSchema, publicToolName } from "../shared/sites.js";
 
@@ -77,7 +77,7 @@ test("脚本经保存发现及受控请求执行，多步提取大 HTML，只返
     },
   };
   globalThis.chrome = api; t.after(() => { delete globalThis.chrome; });
-  const handler = createToolHandler([], () => ({ headers: async () => ({}) }));
+  const handler = createToolHandler(() => ({ headers: async () => ({}) }));
   await handler("manage", {operation:"workspace"});
   await handler("manage",{operation:"save_auth",siteId:"s",revision:state.siteConfigs.default.s.revision,auth:{kind:"token",source:{type:"fixed"},target:{type:"header",name:"X-Private-Token",prefix:""}},fixedToken:"script-private-fixture"});
   const save = code => state.siteConfigs.default.s.tools.length
@@ -117,7 +117,7 @@ test("脚本经保存发现及受控请求执行，多步提取大 HTML，只返
 });
 
 test("普通 HTML 允许文本返回，JSON 预期遇到 HTML 提示格式不符", async () => {
-  const { requestInPage } = await import("../extension/package-page.js");
+  const { requestInPage } = await import("../extension/page-request.js");
   const base = { baseUrl:"https://site.test", args:{}, request:{method:"GET",path:"/",query:{}}, response:{format:"text",fields:{},equals:[]} };
   const context = {location:new URL("https://site.test/"),URL,TextEncoder,AbortSignal,fetch:async()=>new Response("<!doctype html><html>public</html>")};
   assert.equal((await vm.runInNewContext("("+requestInPage.toString()+")(input)",{...context,input:base})).result.body,"<!doctype html><html>public</html>");

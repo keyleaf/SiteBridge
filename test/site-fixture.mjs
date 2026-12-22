@@ -1,9 +1,7 @@
-{
-  "formatVersion": 1,
-  "id": "nacos",
-  "name": "Nacos 配置管理",
-  "version": "0.2.0",
-  "legacySiteDefault": true,
+import { newSiteConfig } from "../shared/sites.js";
+
+export const fixture = newSiteConfig({
+  "guide": "测试配置查询 show=all",
   "auth": {
     "kind": "token",
     "source": {
@@ -161,4 +159,4 @@
       }
     }
   ]
-}
+});

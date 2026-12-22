@@ -9,7 +9,7 @@ function fixture(t){
  const data={workspaces:[{id:'a',name:'A'},{id:'b',name:'B'}],defaultWorkspaceId:'a',siteItems:[]},session={};
  const api={runtime:{getURL:p=>'chrome-extension://fixture/'+p},permissions:{contains:async()=>true},storage:{local:{get:async()=>structuredClone(data),set:async v=>Object.assign(data,structuredClone(v)),remove:async keys=>{for(const k of keys)delete data[k];}},session:{get:async k=>({[k]:structuredClone(session[k])}),set:async v=>Object.assign(session,structuredClone(v))}},tabs:{query:async()=>[],get:async()=>({url:'https://same.test'})}};
  globalThis.chrome=api;t.after(()=>delete globalThis.chrome);
- const store=createSiteStore(()=>api,[]),recorder=createNetworkRecorder(api),handle=createToolHandler([],()=>recorder,undefined,store);
+ const store=createSiteStore(()=>api),recorder=createNetworkRecorder(api),handle=createToolHandler(()=>recorder,undefined,store);
  return {data,api,store,recorder,handle};
 }
 const tool=description=>({name:'query',description,enabled:true,inputSchema:{type:'object',properties:{}},request:{method:'GET',path:'/'},response:{format:'json'}});

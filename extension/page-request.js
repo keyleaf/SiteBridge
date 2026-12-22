@@ -1,4 +1,4 @@
-// 此函数运行在网页 MAIN world，全部行为由经过校验的站点包定义提供。
+// 此函数运行在网页 MAIN world，执行经过校验的站点请求。
 export async function requestInPage(input) {
   const base = new URL(input.baseUrl);
   const prefix = base.pathname.replace(/\/$/, "");

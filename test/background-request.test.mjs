@@ -19,7 +19,7 @@ test('所有认证类型经页签请求，缺少页签自动后台打开，不�
     injections++;
     return [{result:await vm.runInNewContext('('+func.toString()+')(input)',{input:args[0],location:new URL(baseUrl+'/'),URL,URLSearchParams,fetch,TextEncoder,TextDecoder,AbortSignal,localStorage:{getItem:()=>JSON.stringify({accessToken:'dynamic'}),length:1,key:()=> 'token'}})}];
   }}};t.after(()=>{delete globalThis.chrome;});
-  const handler=createToolHandler([],()=>({headers:async()=>{throw new Error('不应隐式复用捕获');}}));
+  const handler=createToolHandler(()=>({headers:async()=>{throw new Error('不应隐式复用捕获');}}));
   await handler('manage',{operation:'workspace'});
   const revision=()=>data.siteConfigs.default.s.revision;
   const call=(path='/echo',extra={})=>handler('call_tool',{name:'site_request',arguments:{siteId:'s',path,...extra}});

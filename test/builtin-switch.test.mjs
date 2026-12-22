@@ -9,7 +9,7 @@ test("内置工具始终提供入口，历史停用记录不再隐藏或拦截�
     get: async () => structuredClone(data), set: async value => Object.assign(data, structuredClone(value)),
   } } };
   t.after(() => { delete globalThis.chrome; });
-  const handler = createToolHandler([]);
+  const handler = createToolHandler();
   const list = await handler("list_tools");
   assert(list.managementTools.some(tool => tool.name === "bridge_status"));
   assert(list.tools.some(tool => tool.name === "save_site_tools"));

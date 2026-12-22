@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import definitions from "../extension/packages.generated.js";
+import { fixture as sampleConfig } from "./site-fixture.mjs";
 import { createSiteStore } from "../extension/site-store.js";
 import { createToolHandler } from "../extension/handlers.js";
 
@@ -15,7 +15,7 @@ function harness(t) {
   };
   globalThis.chrome = api;
   t.after(() => { delete globalThis.chrome; });
-  return { data, stopped, store: createSiteStore(() => api, []), handler: createToolHandler([], () => ({ stop: async site => { stopped.push(site.id); } })), grant: () => { granted = true; } };
+  return { data, stopped, store: createSiteStore(() => api), handler: createToolHandler(() => ({ stop: async site => { stopped.push(site.id); } })), grant: () => { granted = true; } };
 }
 
 test("分组新增、重命名与排序校验；旧站点默认为未分组", async t => {
@@ -154,8 +154,7 @@ test("全部删除核对名称和影响快照，只清理目标子树并停止�
   const {site:a}=await h.store.createPending({name:"待删站点",baseUrl:"https://remove.test",groupId:child.id});
   const {site:b}=await h.store.createPending({name:"保留站点",baseUrl:"https://keep.test",groupId:keep.id});
   h.data.siteCredentials.default = {[a.id]:{value:"remove"},[b.id]:{value:"keep"}};
-  h.data.siteConfigs.default[a.id].tools=[structuredClone(definitions[0].tools[0])];
-  h.data.legacyMigrationBackup={sites:structuredClone(h.data.siteItems.filter(item=>item.type==="site")),time:"fixture"};
+  h.data.siteConfigs.default[a.id].tools=[structuredClone(sampleConfig.tools[0])];
   h.data.siteConfigPrevious=structuredClone(h.data.siteConfigs);
   const preview=await h.store.previewDeleteGroup(root.id);
   assert.equal(preview.groupCount,2); assert.equal(preview.siteCount,1); assert.equal(preview.toolCount,1);
@@ -175,7 +174,6 @@ test("全部删除核对名称和影响快照，只清理目标子树并停止�
   assert.equal(h.data.siteConfigs.default[a.id],undefined); assert.equal(h.data.siteConfigPrevious,undefined); assert.equal(h.data.siteCredentials.default[a.id],undefined);
   assert.deepEqual(h.data.siteConfigs.default[b.id],before.siteConfigs.default[b.id]);
   assert.equal(h.data.siteCredentials.default[b.id].value,"keep");
-  assert.deepEqual(h.data.legacyMigrationBackup.sites.map(site=>site.id),[b.id]);
 });
 
 test("已有分组迁移为根分组，深层树无固定层数限制，损坏循环拒绝读取", async t => {
@@ -194,7 +192,7 @@ test("两个站点创建新分组一次保存，保留工具、凭据、历史�
   const {site:a}=await h.store.createPending({name:"站点A",baseUrl:"https://card-a.test",groupId:parent.id});
   const {site:b}=await h.store.createPending({name:"站点B",baseUrl:"https://card-b.test",groupId:parent.id});
   const {site:keep}=await h.store.createPending({name:"保留",baseUrl:"https://card-keep.test"});
-  h.data.siteConfigs.default[a.id].tools=[structuredClone(definitions[0].tools[0])];
+  h.data.siteConfigs.default[a.id].tools=[structuredClone(sampleConfig.tools[0])];
   h.data.siteCredentials.default = {[a.id]:{value:"fixture"}};
   h.data.siteConfigPrevious=structuredClone(h.data.siteConfigs);
   const before=structuredClone(h.data);
@@ -237,7 +235,7 @@ test("新建分组失败或卡片已变化时不产生空目录，并发重复�
 test("卡片重命名仅更新站点名称，不改变认证、工具、归属和启用状态", async t => {
   const h=harness(t), group=await h.store.saveGroup({name:"归属"});
   const {site}=await h.store.createPending({name:"原名称",baseUrl:"https://rename-card.test",groupId:group.id});
-  h.data.siteConfigs.default[site.id].tools=[structuredClone(definitions[0].tools[0])];
+  h.data.siteConfigs.default[site.id].tools=[structuredClone(sampleConfig.tools[0])];
   h.data.siteCredentials.default = {[site.id]:{value:"fixture"}};
   h.data.siteConfigPrevious=structuredClone(h.data.siteConfigs);
   const before=structuredClone(h.data);

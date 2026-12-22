@@ -15,7 +15,7 @@ function fixture(){
  const api={storage:{local:{get:async()=>structuredClone(data),set:async v=>Object.assign(data,structuredClone(v)),remove:async k=>{for(const key of Array.isArray(k)?k:[k])delete data[key];}}},permissions:{contains:async()=>true}};
  const session={};
  api.storage.session={get:async()=>structuredClone(session),set:async v=>Object.assign(session,structuredClone(v)),remove:async k=>{delete session[k];}};
- const store=createSiteStore(()=>api,[]);return {data,api,store};
+ const store=createSiteStore(()=>api);return {data,api,store};
 }
 async function seed(h){for(const workspaceId of ['a','b']){const s=h.store.forWorkspace(workspaceId);await s.upsert({id:'same',workspaceId,name:workspaceId,baseUrl:'https://same.test',enabled:true,allowWrite:false});await s.saveTool('same',1,undefined,tool('query'));await s.saveAuth('same',2,{kind:'token',source:{type:'fixed'},target:{type:'header',name:'Authorization',prefix:'Bearer '}},workspaceId+'-secret');}}
 function fakeGitHub(){

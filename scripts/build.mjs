@@ -1,10 +1,7 @@
 import { build } from "esbuild";
 import fs from "node:fs/promises";
 import {build as buildUI} from "vite";
-import { loadPackages } from "./package-loader.mjs";
 
-const packages = await loadPackages("site-packages");
-await fs.writeFile("extension/packages.generated.js", "export default " + JSON.stringify(packages, null, 2) + ";\n");
 await fs.rm("dist/extension",{recursive:true,force:true});
 await fs.mkdir("dist/extension", { recursive: true });
 for (const file of ["manifest.json", "script-host.html", "script-sandbox.html"]) {
@@ -19,7 +16,7 @@ await build({
 });
 await buildUI();
 await fs.rename("dist/extension/index.html","dist/extension/options.html");
-console.log("已加载 " + packages.length + " 个站点包，扩展构建到 dist/extension");
+console.log("扩展构建到 dist/extension");
 
 // 运行时依赖全部打包；分发及安装后无需源码目录、node_modules 或 nvm。
 await fs.rm("dist/runtime",{recursive:true,force:true});

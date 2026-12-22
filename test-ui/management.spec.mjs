@@ -58,7 +58,7 @@ async function setup(page, cloudOptions = {}) {
     tabs: { query: async () => [], create: async () => ({ id: 1 }) },
   };
   globalThis.chrome = api;
-  const store = createSiteStore(() => api, []);
+  const store = createSiteStore(() => api);
   const group = await store.saveGroup({ name: "LCRJ", workspaceId: "default" });
   await store.upsert({
     id: "s",
@@ -79,7 +79,6 @@ async function setup(page, cloudOptions = {}) {
   });
   await store.saveWorkspace({ id: "team", name: "团队环境" });
   const handle = createToolHandler(
-      [],
       () => ({
         stop: async () => {},
         start: async () => ({ active: true }),

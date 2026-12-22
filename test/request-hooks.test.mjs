@@ -4,7 +4,7 @@ import http from 'node:http';
 import {once} from 'node:events';
 import {Worker} from 'node:worker_threads';
 import {runRequestPipeline,validateFinalRequest} from '../extension/request-hooks.js';
-import {toolSchema,validateToolDefinition} from '../shared/packages.js';
+import {toolSchema,validateToolDefinition} from '../shared/tool-schema.js';
 import {createToolHandler} from '../extension/handlers.js';
 import {errorInfo} from '../shared/errors.js';
 import {explorationTools} from '../shared/exploration.js';
@@ -101,7 +101,7 @@ test('真实处理入口：Cookie 读取权限、同一身份、API 与脚本请
     }},offscreen:{createDocument:async()=>{}},
   };
   globalThis.chrome=api;t.after(()=>{delete globalThis.chrome;});
-  const handler=createToolHandler([],()=>({headers:async()=>({})}));
+  const handler=createToolHandler(()=>({headers:async()=>({})}));
   await handler('manage',{operation:'workspace'});
   const hooks={beforeRequest:{code:`async function beforeRequest(r,c){r.headers.set('X-Api-Csrf',await c.cookies.get('CSRF'));return r;}`,timeoutMs:2000},
     afterResponse:{code:`async function afterResponse(r,c){if(!r.ok)throw new Error('HTTP '+r.status);return (await r.json()).items;}`,timeoutMs:2000}};
