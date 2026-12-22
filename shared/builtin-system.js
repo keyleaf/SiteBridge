@@ -1,3 +1,4 @@
+import { siteGuideRule, siteGuideWorkflow, siteGuideExample } from "./site-guide.js";
 import { managementTools } from "./management-tools.js";
 import { explorationTools } from "./exploration.js";
 
@@ -20,6 +21,8 @@ open_site 按 siteId 打开或复用站点页面。仅返回打开／加载及�
 
 ## 分层发现与执行
 
+site_overview 按工作空间展示已授权且启用的站点名称、地址和用途。调用后获取最新目录及工作空间和站点 ID。
+
 list_authorized_sites 在指定或 AI 默认空间内返回站点摘要；search_authorized_sites 跨所有空间搜索候选，后续操作使用候选的 workspaceId；list_site_tools 按功能搜索本站点工具摘要；get_site_tool 读取单个完整定义；call_site_tool 执行目标工具。客户端只暴露固定内置入口，不发布各站点业务工具。get_site_context 默认返回概览，sections 按需获取 guide、auth、page、templates，不返回全量工具。
 
 ## 接口探索
@@ -30,7 +33,7 @@ site_request 调用目标网站的接口；start_network_capture、list_network_
 
 ## AI 辅助配置
 
-待授权站点也可用 get_site_context 读取本地配置和工具模板，但不会读取网页或捕获记录；save_site_tools 将 AI 生成的工具直接保存到本站点 MCP 工具列表，默认启用，无需手动导入。update_site_tool 用于修改已有工具：先读取当前配置，以原本地名、最新 revision 和完整工具定义保存，省略启停和备注时保留原值，不会重复新增或请求业务网站。网站知识维护在可编辑的网站说明中，单项工具注意事项维护在备注中。
+待授权站点也可用 get_site_context 读取本地配置和工具模板，但不会读取网页或捕获记录；save_site_tools 将 AI 生成的工具直接保存到本站点 MCP 工具列表，默认启用，无需手动导入。update_site_tool 用于修改已有工具：先读取当前配置，以原本地名、最新 revision 和完整工具定义保存，省略启停和备注时保留原值，不会重复新增或请求业务网站。${siteGuideWorkflow}${siteGuideRule}${siteGuideExample}单项工具注意事项维护在备注中。
 
 AI 分析由当前客户端完成，内置工具不自行启动模型或授权业务写操作。
 

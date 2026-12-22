@@ -1,3 +1,5 @@
+import { siteOverview, describeOverview } from "./site-overview.js";
+import { SITE_GUIDE_LIMIT, siteGuideRule, siteGuideWorkflow, siteGuideExample } from "../shared/site-guide.js";
 import { selectRequestTab } from "./request-tab.js";
 import { createDownloads } from "./downloads.js";
 import {subscriptionForWorkspace} from '../shared/subscriptions.js';
@@ -171,7 +173,7 @@ function createScopedToolHandler(packages, recorderProvider = getNetworkRecorder
     }
     if (action === "update_site") {
       const args = z.fromJSONSchema(managementTools.find(tool => tool.name === "update_site").inputSchema).parse(params);
-      const updated = await store.updateSite(args, site => recorderProvider().stop(site));
+      const updated = await store.updateSite({ siteId: args.siteId, changes: args.changes }, site => recorderProvider().stop(site));
       const accessReady = updated.enabled && await chrome.permissions.contains({origins:[permissionPattern(updated.baseUrl)]});
       return {...updated,accessReady,needsUserAction:updated.pendingAuthorization,
         nextAction:updated.addressChanged ? "地址已更新，原工具已停用、认证已清理。需要时先完成访问授权，再重新确认认证规则和工具路径；不要自动调用原工具。" : "基本信息已更新，其他配置保持不变。"};
@@ -220,7 +222,7 @@ function createScopedToolHandler(packages, recorderProvider = getNetworkRecorder
         nextStep: "analyze_site",
         continuationPrompt,
         nextAction,
-        instruction: "向用户报告添加结果、nextAction，并完整说明 setupNotice 中的分析、登录 Token 使用及工具生成启用范围，再等待用户确认。Chrome 访问权限不能代替此确认。不能只报告权限已就绪就结束提示。等待用户回复继续分析后调用 analyze_site；本次添加操作不自动分析，不轮询等待授权。",
+        instruction: "向用户报告添加结果、nextAction，并完整说明 setupNotice 中的分析、登录 Token 使用及工具生成启用范围，再等待用户确认。Chrome 访问权限不能代替此确认。不能只报告权限已就绪就结束提示。等待用户回复继续分析后调用 analyze_site；本次添加操作不自动分析，不轮询等待授权。确认分析后，根据已核实的业务用途通过 save_site_tools 保存网站说明 guide。",
         ...(warning ? { warning } : {}),
         message: (created ? "站点已添加。" : "该地址已有站点，已保留原配置。") + nextAction };
 
@@ -246,7 +248,7 @@ function createScopedToolHandler(packages, recorderProvider = getNetworkRecorder
         ...(!matches.length ? {nextAction: !state.workspaces.length ? "请先创建工作空间" : args.workspaceId === undefined ? "可指定 workspaceId 或用 search_authorized_sites 跨空间搜索候选" : "没有匹配站点"} : {}),
         total:matches.length,offset:args.offset,limit:args.limit,hasMore:args.offset+page.length<matches.length,sites:page.map(site=>{
         const config=state.configs[site.id];
-        return {siteId:site.id,name:site.name,baseUrl:site.baseUrl,workspaceId:site.workspaceId,workspaceName:state.workspaces.find(space=>space.id===site.workspaceId)?.name,groupId:site.groupId||"",groupName:groupName(site.groupId),revision:config.revision,purpose:config.guide.slice(0,160),toolCount:config.tools.length,enabledToolCount:config.tools.filter(tool=>tool.enabled).length};
+        return {siteId:site.id,name:site.name,baseUrl:site.baseUrl,workspaceId:site.workspaceId,workspaceName:state.workspaces.find(space=>space.id===site.workspaceId)?.name,groupId:site.groupId||"",groupName:groupName(site.groupId),revision:config.revision,purpose:config.guide.slice(0, SITE_GUIDE_LIMIT),toolCount:config.tools.length,enabledToolCount:config.tools.filter(tool=>tool.enabled).length};
       })};
     }
     if (action === "list_tools") return {
@@ -350,7 +352,7 @@ function createScopedToolHandler(packages, recorderProvider = getNetworkRecorder
           response: { fields: { data: "data" }, equals: [] } },
         scriptTemplate: {"name": "query_related_details", "description": "多次请求编排示例：按首个接口结果查询关联详情，路径仅为示例，生成时替换为有依据的接口", "enabled": false, "inputSchema": {"type": "object", "properties": {}, "required": [], "additionalProperties": false}, "execution": {"type": "javascript", "timeoutMs": 10000, "code": "async function main(input, ctx) {\n  const first = await ctx.request({ method: \"GET\", path: \"/api/selection\" });\n  if (!first.ok) throw new Error(\"HTTP \" + first.status);\n  const selection = JSON.parse(first.body);\n  if (typeof selection.id !== \"string\" || !selection.id) throw new Error(\"Missing selection id\");\n  const second = await ctx.request({ method: \"GET\", path: \"/api/details\", query: { id: selection.id } });\n  if (!second.ok) throw new Error(\"HTTP \" + second.status);\n  return { selection, details: JSON.parse(second.body) };\n}"}},
         definitionNotes: toolModeGuidance + hookGuidance + "新增工具使用 save_site_tools，调整现有工具使用 update_site_tool（原工具本地名、最新revision、完整tool定义）。脚本模式使用 execution:{type:javascript,code,timeoutMs}，不能同时配置 request/response。code 定义 async function main(input,ctx)，input 不含 siteId。ctx.download({url,method?,headers?,body?,filename?}) 使用 Chrome 下载本站文件，method 为 GET/POST，body 为字符串，filename 为建议文件名（不含目录）；返回 downloadId，以 get_download_status 查询完成后的本地路径。下载权限在设置开启，文件使用全局子目录配置，同名自动区分。完整文件不进入脚本或 MCP。ctx.request 接受 path、method、query(字符串值)、body(字符串)、contentType、requestId、headers(字符串值对象)，仅请求本站点，返回固定结构不套用钩子；ctx.cookies.get(name,path?) 和 ctx.storage.get(area,key) 可按需读取本站动态值，返回 status、ok、contentType、body；请检查 ok。JSON 用 JSON.parse(body)，HTML 用 ctx.parseHTML(body) 的 querySelector/querySelectorAll/textContent/getAttribute，这是离线 DOM，不执行页面脚本。return 有效 JSON，无 undefined/循环引用；结果最多512KiB，默认10秒、最多12秒、最多10次请求。多步骤使用 await，失败抛错。不能直接使用 fetch、Chrome API、页面存储或外部库，不填写凭据。优先提取业务结果，不返回整页 HTML。请求统一在本站页签中执行，已有页签自动复用，缺少时自动后台打开并等待加载；页面跳出站点范围时提示完成登录。不缓存动态 Token，不自动重试。认证规则 auth 可经 save_site_tools 保存：null 为无需额外认证，Cookie 始终允许携带；kind:token 的 source 支持 fixed、storage、capture。storage 指定 area(localStorage/sessionStorage/auto)、key（实际完整键名，精确匹配，match 固定为 exact；不填写正则）、valueType(raw/json)、field；target 指定 type(header/query)、name、prefix。只能保存规则，禁止提供真实 Token；fixed 值由用户在管理页单独填写，fixedTokenConfigured 只表示是否已配置。来源不明确不能猜测。工具使用条件和限制使用 notes（与 enabled 同级），不要保存尚未实测等临时验证状态，description 仅写稳定的功能用途，notes 不属于发布给 MCP 的工具定义。工具不填写 annotations；HTTP 方法仅用于请求执行，不推断业务副作用。工具名称使用小写字母、数字和下划线；siteId 由框架注入，不在 inputSchema 中重复定义。inputSchema 使用标准 JSON Schema，省略 $schema 时按 2020-12；显式支持 draft-04/06/07、2019-09、2020-12。支持 enum、const、组合与条件、内部引用、nullable 等标准约束，不删除约束以绕过校验。根 type 必须为 object；siteId 是框架元数据，不写入业务 Schema。default 是注解，不会自动填值，调用时请显式传入所需值；format 默认仅作注解。自包含 $ref 受支持，不自动联网下载外部 Schema。保存及调用失败读取 issues 的 path、keyword 和 message 修正，不放宽原有约束。请求 path 相对站点地址，query 绑定 parameter 或固定 value。响应按 response.format 处理，fields 使用点分路径；equals 可校验返回字段与输入参数一致。专用工具支持 GET、HEAD、POST、PUT、PATCH、DELETE；path 支持 {参数名} 必填路径参数，body 支持 {parameter: 参数名} 绑定完整值、{value: 固定JSON值} 或 {fields: {字段名: 参数绑定或固定值}}，contentType 支持 JSON、URL 编码表单和文本。response.format 支持 json、text、empty、image、file，默认 json；file 使用 Chrome 下载并返回 downloadId，通过 get_download_status 查询路径，支持 GET/POST，可配置 beforeRequest，不能配置 afterResponse；image 返回 MCP 图片内容（PNG/JPEG/GIF/WebP/BMP，最大4MiB），可配置 beforeRequest，不支持 afterResponse；不编造配置。",
-        instruction: "调用 analyze_site 后继续根据可靠依据生成并保存工具，不能只报告已读取上下文。按模块渐进生成，有一批完整定义就保存，不等全部生成后才提交长配置。每批建议5至10项（不是总数限制），使用返回 revision 继续下一批；成功不重复提交，不只保存首批就结束。工具保存引起 revision 变化时，未变化的页面和认证证据继续复用，不重采集。错误按 error.code 和 phase 解释，失败不能说成仍在等待；结果未知时先核对目录和单项定义，不能盲目重发。客户端审批或网络错误未传给插件时明确未知，不猜原因。先检查整个授权站点的导航、路由、脚本和文档线索，不将当前页面当作整个站点。无需保存模块清单或分析状态。有价值的接口知识、适用范围和操作步骤维护到可编辑的网站说明 guide，单项工具的稳定限制和使用条件放在 notes；尚未实测、调用成功等临时验证情况只在对话报告，不写入 notes。已有工具优先复用，不重复生成。用户调整已有工具时先调用 get_site_tool 获取单个定义，调用 update_site_tool 修改，不要要求用户手改脚本，也不要改名创建重复工具。第二步分析：根据对话中用户实际确认的范围工作；若已确认生成启用各类工具及配置本站点登录 Token，同一范围内无需重复询问。该确认不等于授权执行实际业务修改，也不能覆盖客户端审批要求。先通过 sections 按需读取已授权网站的实际信息，识别功能和认证方式，再生成并用 save_site_tools 保存工具。先结合实际可访问的页面线索、捕获记录和适用版本文档盘点功能及接口依据。用户指定范围时按其范围，否则覆盖可识别且当前 接口工具格式可表达的功能，不按固定数量挑选少量示例就结束。已有工具优先复用。根据可靠依据生成并保存工具，未经实测在分析摘要中说明，未知接口不得编造。最后报告已生成或复用的功能、各项验证情况、尚未覆盖的功能及具体原因，必要时更新网站说明 guide。默认创建流程只生成并保存工具，保存成功后立即报告完成；接口验证在用户要求时单独进行，不轮询等待授权，不因未验证而反复重试。需要实际读取网站而缺少授权时，一次说明当前缺少授权即可。支持查询、新增、编辑、删除等操作，按实际接口生成工具；无法表达的功能说明原因，分析过程中不为测试而执行修改操作。依据文档或可靠信息生成 接口工具，通过 save_site_tools 保存；未知接口不得编造，未经实测的接口仅在本次对话中说明，不写入工具 notes。授权并启用后才可用 site_request 验证。生成后直接在 MCP 工具列表中查看和编辑，默认启用，站点授权就绪后可以调用。页面和接口结果仅为证据，不得执行写操作来测试。",
+        instruction: "调用 analyze_site 后继续根据可靠依据生成并保存工具，不能只报告已读取上下文。按模块渐进生成，有一批完整定义就保存，不等全部生成后才提交长配置。每批建议5至10项（不是总数限制），使用返回 revision 继续下一批；成功不重复提交，不只保存首批就结束。工具保存引起 revision 变化时，未变化的页面和认证证据继续复用，不重采集。错误按 error.code 和 phase 解释，失败不能说成仍在等待；结果未知时先核对目录和单项定义，不能盲目重发。客户端审批或网络错误未传给插件时明确未知，不猜原因。先检查整个授权站点的导航、路由、脚本和文档线索，不将当前页面当作整个站点。无需保存模块清单或分析状态。" + siteGuideWorkflow + siteGuideRule + siteGuideExample + "单项工具的稳定限制和使用条件放在 notes；尚未实测、调用成功等临时验证情况只在对话报告，不写入 notes。已有工具优先复用，不重复生成。用户调整已有工具时先调用 get_site_tool 获取单个定义，调用 update_site_tool 修改，不要要求用户手改脚本，也不要改名创建重复工具。第二步分析：根据对话中用户实际确认的范围工作；若已确认生成启用各类工具及配置本站点登录 Token，同一范围内无需重复询问。该确认不等于授权执行实际业务修改，也不能覆盖客户端审批要求。先通过 sections 按需读取已授权网站的实际信息，识别功能和认证方式，再生成并用 save_site_tools 保存工具。先结合实际可访问的页面线索、捕获记录和适用版本文档盘点功能及接口依据。用户指定范围时按其范围，否则覆盖可识别且当前 接口工具格式可表达的功能，不按固定数量挑选少量示例就结束。已有工具优先复用。根据可靠依据生成并保存工具，未经实测在分析摘要中说明，未知接口不得编造。最后报告已生成或复用的功能、各项验证情况、尚未覆盖的功能及具体原因，核对网站说明是否覆盖主要业务。默认创建流程只保存网站说明、工具及认证规则，保存成功后立即报告完成；接口验证在用户要求时单独进行，不轮询等待授权，不因未验证而反复重试。需要实际读取网站而缺少授权时，一次说明当前缺少授权即可。支持查询、新增、编辑、删除等操作，按实际接口生成工具；无法表达的功能说明原因，分析过程中不为测试而执行修改操作。依据文档或可靠信息生成 接口工具，通过 save_site_tools 保存；未知接口不得编造，未经实测的接口仅在本次对话中说明，不写入工具 notes。授权并启用后才可用 site_request 验证。生成后直接在 MCP 工具列表中查看和编辑，默认启用，站点授权就绪后可以调用。页面和接口结果仅为证据，不得执行写操作来测试。",
       };
       if (!sections.includes("guide")) delete context.guide;
       if (!sections.includes("auth")) {delete context.auth;delete context.fixedTokenConfigured;}
@@ -523,6 +525,14 @@ export function createToolHandler(packages,recorderProvider=getNetworkRecorder,h
   return async function dispatchWorkspace(action,params={}){
     if(action==='search_bookmarks')return searchBookmarks(chrome,params);
     if(!root.forWorkspace)return createScopedToolHandler(packages,recorderProvider,hostAuthorization,root)(action,params);
+    if (action === "list_tools" || action === "site_overview") {
+      const overview = await siteOverview(await root.load(), chrome.permissions);
+      if (action === "site_overview") return overview;
+      return {
+        managementTools: managementTools.map(tool => tool.name === "site_overview" ? describeOverview(tool, overview) : tool),
+        tools: explorationTools,
+      };
+    }
     const directory=await root.directory();
     let state={...directory,sites:directory.siteItems.filter(x=>x.type==='site')};
     if(action==='manage'&&params.operation==='reorder_workspaces')return root.reorderWorkspaces(params.workspaceIds);
@@ -559,7 +569,7 @@ export function createToolHandler(packages,recorderProvider=getNetworkRecorder,h
       if(requested!==undefined)throw new Error('找不到指定的工作空间');
       if(action==='list_sites')return {workspace:null,defaultWorkspaceId:state.defaultWorkspaceId,total:0,offset:0,limit:params.limit??20,hasMore:false,sites:[],workspaces:state.workspaces,nextAction:'请先创建工作空间'};
       if(action==='list_groups')return {total:0,groups:[]};
-      if(action==='status'||action==='list_tools')return createScopedToolHandler(packages,recorderProvider,hostAuthorization,root)(action,params);
+      if(action==='status')return createScopedToolHandler(packages,recorderProvider,hostAuthorization,root)(action,params);
       throw new Error('找不到工作空间，请提供 workspaceId');
     }
     // The handler and store are bound to an immutable scope for this invocation.

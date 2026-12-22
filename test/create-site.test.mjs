@@ -26,6 +26,7 @@ test("无已有站点也能经 MCP 创建待授权记录，不申请权限、不
   assert.equal(result.nextStep, "analyze_site");
   assert.match(result.setupNotice, /登录 Token/);
   assert.match(result.setupNotice, /不执行业务修改/);
+  assert.match(result.instruction, /save_site_tools.*guide/);
   assert.equal(result.setupScope.confirmationRequired, true);
   assert.equal(result.setupScope.executesBusinessChanges, false);
   assert.match(result.message, /授权/);
@@ -118,12 +119,21 @@ test("添加与分析分开，授权前分析被拒绝，授权后返回上下�
   assert.equal(result.nextStep, "analyze_site");
   assert.match(result.setupNotice, /登录 Token/);
   assert.match(result.setupNotice, /不执行业务修改/);
+  assert.match(result.instruction, /save_site_tools.*guide/);
   assert.equal(result.setupScope.confirmationRequired, true);
   assert.equal(result.setupScope.executesBusinessChanges, false);
   assert.equal(h.data.siteConfigs.default[result.siteId].tools.length, 0);
   await assert.rejects(h.handler("call_tool", { name: "analyze_site", arguments: { siteId: result.siteId } }), /先完成站点授权/);
   h.allow();
   const analysis = await h.handler("call_tool", { name: "analyze_site", arguments: { siteId: result.siteId } });
+  assert.match(analysis.instruction, /首批工具.*guide/);
+  assert.match(analysis.instruction, /查询测试环境的构建日志/);
+  const save = (await h.handler("list_tools")).tools.find(tool => tool.name === "save_site_tools");
+  assert.equal(save.inputSchema.properties.guide.maxLength, 300);
+  for (const guidance of [analysis.instruction, save.description, save.inputSchema.properties.guide.description]) {
+    assert.match(guidance, /300 字/);
+    assert.match(guidance, /业务关键词、常用别称和缩写/);
+  }
   assert.equal(analysis.accessReady, true);
   assert.equal(analysis.toolCount,0);
   assert.equal(h.data.siteConfigs.default[result.siteId].tools.length, 0);

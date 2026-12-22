@@ -1,3 +1,4 @@
+import { SITE_GUIDE_LIMIT } from "../shared/site-guide.js";
 import { subscriptionForWorkspace, remapSubscription } from '../shared/subscriptions.js';
 import { parseTransfer } from '../shared/transfer.js';
 import { makeBackup, validateBackup, equal, assertWorkspaceUnlocked, assertCloudPreservesLocks } from '../shared/cloud-sync.js';
@@ -12,6 +13,7 @@ import { normalizeBaseUrl, permissionPattern } from "./site-config.js";
 import { z } from "zod";
 import { fixedTokenSchema } from "../shared/auth.js";
 
+const siteGuideInput = z.string().max(SITE_GUIDE_LIMIT);
 const initialSpace = "default";
 const inputSite = z.object({ id: z.string().min(1), name: z.string().trim().min(1).max(80), baseUrl: z.string(), enabled: z.boolean(), allowWrite: z.boolean(), groupId:z.string().max(80).optional(), workspaceId:z.string().optional() }).strict();
 function createScopedSiteStore(apiProvider, definitions) {
@@ -134,7 +136,7 @@ function createScopedSiteStore(apiProvider, definitions) {
       if (site.enabled && !await apiProvider().permissions.contains({ origins: [permissionPattern(site.baseUrl)] })) throw new Error("未获得站点访问权限");
       const state = existingState || await load();
       if (revision !== undefined && state.configs[site.id]?.revision !== revision) throw new Error("本站点配置已更新，请刷新后再保存");
-      const nextGuide = guide === undefined ? undefined : z.string().max(100000).parse(guide);
+      const nextGuide = guide === undefined ? undefined : siteGuideInput.parse(guide);
       const old = state.sites.find(item => item.id === site.id);
       site.workspaceId = requireSpace(state, old?.workspaceId ?? site.workspaceId);
       if (state.sites.some(item => item.workspaceId === site.workspaceId && item.baseUrl === site.baseUrl && item.id !== site.id)) throw new Error("该地址已添加");
@@ -425,10 +427,11 @@ function createScopedSiteStore(apiProvider, definitions) {
       return touchConfig(config);
     }, fixedToken)),
     saveGuide: (siteId, revision, guide) => serial(() => mutate(siteId, revision, config => {
-      config.guide = z.string().max(100000).parse(guide);
+      config.guide = siteGuideInput.parse(guide);
       return touchConfig(config);
     })),
     saveDraft: (siteId, revision, draft) => serial(() => mutate(siteId, revision, config => {
+      if (draft.guide !== undefined) siteGuideInput.parse(draft.guide);
       mergeGenerated(config, draft);
       return touchConfig(config);
     })),

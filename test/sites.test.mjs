@@ -297,6 +297,7 @@ test("MCP 名称直接使用 siteId，清理独立命名空间且不接受旧名
 
 test("基本信息与网站说明一起保存，过期修订或非法说明不部分覆盖", async t => {
   const h=harness([site("a","__generic__")]); globalThis.chrome=h.api; t.after(()=>{delete globalThis.chrome;});
+  h.api.runtime = { getURL: path => "chrome-extension://fixture/" + path };
   const handler=createToolHandler(definitions); await handler("manage",{operation:"workspace"});
   const original={id:"a",name:"a",baseUrl:h.data.siteItems.filter(item=>item.type==="site")[0].baseUrl,enabled:true,allowWrite:false};
   const save=(revision,guide,name="new name")=>handler("manage",{operation:"upsert_site",site:{...original,name},revision,guide});
@@ -305,8 +306,14 @@ test("基本信息与网站说明一起保存，过期修订或非法说明不�
   assert.equal(h.data.siteConfigs.default.a.revision,2); assert.equal(h.data.siteConfigPrevious,undefined);
   const snapshot=structuredClone(h.data);
   await assert.rejects(save(1,"旧说明","不应保存"),/更新/); assert.deepEqual(h.data,snapshot);
-  await assert.rejects(save(2,"x".repeat(100001),"不应保存")); assert.deepEqual(h.data,snapshot);
-  await save(2,""); assert.equal(h.data.siteConfigs.default.a.guide,"");
+  await assert.rejects(save(2,"字".repeat(301),"不应保存")); assert.deepEqual(h.data,snapshot);
+  const write = guide => handler("call_tool", {name:"save_site_tools", arguments:{siteId:"a",revision:2,tools:[],guide}});
+  await assert.rejects(write("字".repeat(301)));
+  await assert.rejects(handler("manage",{operation:"save_guide",siteId:"a",revision:2,guide:"字".repeat(301)}));
+  assert.deepEqual(h.data,snapshot);
+  await write("字".repeat(300));
+  assert.equal((await handler("list_sites",{})).sites[0].purpose,"字".repeat(300));
+  await save(3,""); assert.equal(h.data.siteConfigs.default.a.guide,"");
 });
 
 test("清理过时的验证备注时保留稳定使用条件", () => {

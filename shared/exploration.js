@@ -1,3 +1,4 @@
+import { SITE_GUIDE_LIMIT, siteGuideRule, siteGuideWorkflow, siteGuideExample } from "./site-guide.js";
 import { hookToolGuidance, hookSchemaJSON } from "./hooks.js";
 import { certificateFailureGuidance, taskToolGuidance, toolModeGuidance } from "./analysis-guidance.js";
 import {BridgeError} from "./errors.js";
@@ -30,7 +31,7 @@ export const explorationTools = [
 
   {
     name: "analyze_site",
-    description: "第二步：用户要求分析站点或授权完成后继续生成工具时调用。要求站点已授权并启用。返回导航、页面线索、认证结构、现有配置和工具模板，要求当前 AI 根据可靠依据生成工具，不能只读上下文后结束。通过 save_site_tools 分批保存。默认不逐项调用接口验证；缺少页面或接口依据时明确报告所需资料。此工具本身不启动模型。" + certificateFailureGuidance + taskToolGuidance,
+    description: "第二步：用户要求分析站点或授权完成后继续生成工具时调用。要求站点已授权并启用。返回导航、页面线索、认证结构、现有配置和工具模板，要求当前 AI 根据可靠依据生成工具，不能只读上下文后结束。通过 save_site_tools 分批保存。" + siteGuideWorkflow + siteGuideRule + "默认不逐项调用接口验证；缺少页面或接口依据时明确报告所需资料。此工具本身不启动模型。" + certificateFailureGuidance + taskToolGuidance,
     inputSchema: schema({}), annotations: readOnly,
   },
   {
@@ -65,11 +66,11 @@ export const explorationTools = [
     inputSchema: schema({sections:{type:"array",items:{type:"string",enum:["guide","auth","page","templates"]},uniqueItems:true,maxItems:4,default:[]}}), annotations: readOnly,
   },
   {
-    name: "save_site_tools", description: "按功能模块分批保存 AI 生成的工具（建议每批5至10项，不限制总量）。返回 saved、savedCount、savedNames 和新 revision；确认成功后使用新 revision 保存下一批，不重复提交。结果未知时先查询目录并读取单项定义核对，不能假定失败或盲目重试。将 AI 生成的 接口工具直接保存到本站点 MCP 工具列表，默认启用，无需导入。网站说明省略则保留，传入则更新（空字符串可清空）；站点存在即可保存本地工具及认证规则，包括待授权或停用站点；实际调用仍检查站点授权和启用状态。未经实测的情况仅在本次对话中说明，不写入工具备注；description 只写用途。可通过 auth 保存根据实际证据确认的 Token 读取和附加规则，禁止填写 Token 值。每个工具可用 notes 保存稳定的使用条件和限制，不保存临时验证状态，description 只写用途。revision 从最新 get_site_context 获取。只新增工具，同名则拒绝；调整已有工具请调用 update_site_tool，也可在管理页编辑。",
+    name: "save_site_tools", description: "按功能模块分批保存 AI 生成的工具（建议每批5至10项，不限制总量）。返回 saved、savedCount、savedNames 和新 revision；确认成功后使用新 revision 保存下一批，不重复提交。结果未知时先查询目录并读取单项定义核对，不能假定失败或盲目重试。将 AI 生成的 接口工具直接保存到本站点 MCP 工具列表，默认启用，无需导入。" + siteGuideRule + "guide 省略则保留，传入则更新（空字符串可清空）；站点存在即可保存本地工具及认证规则，包括待授权或停用站点；实际调用仍检查站点授权和启用状态。未经实测的情况仅在本次对话中说明，不写入工具备注；description 只写用途。可通过 auth 保存根据实际证据确认的 Token 读取和附加规则，禁止填写 Token 值。每个工具可用 notes 保存稳定的使用条件和限制，不保存临时验证状态，description 只写用途。revision 从最新 get_site_context 获取。只新增工具，同名则拒绝；调整已有工具请调用 update_site_tool，也可在管理页编辑。",
     inputSchema: { ...schema({
       auth: { ...z.toJSONSchema(authSchema.nullable()), description: "额外 Token 认证规则，null 为无需额外认证（Cookie 仍允许携带）。source 支持 fixed、storage、capture；target 指定 header/query、名称及前缀。只保存读取和附加规则，禁止填写实际 Token；fixed 的值由用户在管理页单独填写，不向 AI 返回。" },
       revision: { type: "integer", minimum: 1 }, tools: { type: "array", maxItems: 100, items: { type: "object", properties: { hooks: hookSchemaJSON }, additionalProperties: true } },
-      guide: { type: "string", maxLength: 100000 }, summary: { type: "string", maxLength: 2000, default: "", description: "本次操作摘要，仅用于调用说明" },
+      guide: { type: "string", maxLength: SITE_GUIDE_LIMIT, description: siteGuideRule + siteGuideExample }, summary: { type: "string", maxLength: 2000, default: "", description: "本次操作摘要，仅用于调用说明" },
     }), required: ["siteId", "revision", "tools"] },
     annotations: { ...readOnly, readOnlyHint: false },
   },

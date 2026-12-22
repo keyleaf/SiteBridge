@@ -6,7 +6,7 @@ export function createCallLog(request, directory) {
     const requested =
       params.workspaceId ?? params.arguments?.workspaceId ?? params.workspace;
     const global = ["status", "search_bookmarks", "list_tools"].includes(action);
-    const crossWorkspace = action === "search_sites";
+    const crossWorkspace = action === "search_sites" || action === "site_overview";
     const space =
       global || crossWorkspace
         ? undefined

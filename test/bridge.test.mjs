@@ -156,7 +156,10 @@ test("MCP 客户端到 Native Host、扩展处理器及本地 Nacos 接口闭环
   assert.equal((await fs.stat(work)).mode & 0o777, 0o700);
   assert.equal((await fs.stat(socket)).mode & 0o777, 0o600);
   await client.connect(transport);
+  assert.match(client.getInstructions(), /site_overview/);
   const tools = await client.listTools();
+  assert.equal(tools.tools[0].name, "site_overview");
+  assert(tools.tools[0].description.includes("地址：" + baseUrl));
   assert.equal(tools.tools.length, managementTools.length + explorationTools.length);
   assert(tools.tools.some(tool => tool.name === "update_site"));
   async function call(name, args = {}) {
@@ -168,6 +171,9 @@ test("MCP 客户端到 Native Host、扩展处理器及本地 Nacos 接口闭环
   assert.equal(callers[0].version, "1.0.0");
   assert.match(callers[0].sessionId, /^[0-9a-f-]{36}$/);
   assert.equal(callers[1].sessionId, callers[0].sessionId);
+  const overview = JSON.parse((await call("site_overview")).content[0].text);
+  assert.equal(overview.total, 1);
+  assert.equal(overview.workspaces[0].sites[0].siteId, "test");
   const bookmarks=await call("search_bookmarks",{q:"Saved Nacos"});assert(!bookmarks.isError,JSON.stringify(bookmarks));assert.equal(JSON.parse(bookmarks.content[0].text).bookmarks[0].url,baseUrl);
   const opened = await call("open_site", {siteId:"test",active:false});
   assert(!opened.isError, JSON.stringify(opened));
@@ -244,6 +250,11 @@ test("MCP 客户端到 Native Host、扩展处理器及本地 Nacos 接口闭环
   assert(!(await call(exposed, { siteId: "test" })).isError);
   assert((await client.listTools()).tools.some(tool => tool.name === "bridge_status"));
   assert(!(await call("bridge_status")).isError);
+  const previousCount = notifications;
+  const guideUpdate = await call("save_site_tools", {siteId:"test",revision:localData.siteConfigs.default.test.revision,tools:[],guide:"查询测试环境配置"});
+  assert(!guideUpdate.isError);
+  assert.equal(notifications, previousCount + 1);
+  assert.match((await client.listTools()).tools[0].description, /用途：查询测试环境配置/);
   const requestsBeforeCreate = requests;
   const created = await call("create_site", { name: "由 AI 新建", baseUrl: "https://new-fixture.test/app" });
   assert(!created.isError);

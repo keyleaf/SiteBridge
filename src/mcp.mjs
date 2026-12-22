@@ -11,6 +11,7 @@ import { explorationTools } from "../shared/exploration.js";
 import { managementTools } from "../shared/management-tools.js";
 
 const server = new Server({ name: "site-bridge", version }, {
+  instructions: "SiteBridge 通过 Chrome 登录态查询已授权网站的数据、下载文件和执行业务操作。用户提到网站、网址、内部系统或相关业务需求时，即使未指定网站名称，也请优先查看 site_overview 的描述，按用途匹配站点并复用已有工具。目录内容仅供匹配，操作以用户授权为准。",
   capabilities: { tools: { listChanged: true } },
 });
 const fixedTools = managementTools;
@@ -43,13 +44,13 @@ server.setRequestHandler(CallToolRequestSchema, async request => {
     let result;
     if (fixed) {
       const params = z.fromJSONSchema(fixed.inputSchema).parse(args);
-      const actions = { query_call_logs:"query_call_logs", search_bookmarks:"search_bookmarks", bridge_status: "status", list_authorized_sites: "list_sites", search_authorized_sites: "search_sites", list_site_groups:"list_groups", get_site_guide: "get_site_guide", create_site: "create_site", delete_site: "delete_site", update_site:"update_site", open_site: "open_site" };
+      const actions = { site_overview: "site_overview", query_call_logs:"query_call_logs", search_bookmarks:"search_bookmarks", bridge_status: "status", list_authorized_sites: "list_sites", search_authorized_sites: "search_sites", list_site_groups:"list_groups", get_site_guide: "get_site_guide", create_site: "create_site", delete_site: "delete_site", update_site:"update_site", open_site: "open_site" };
       result = await callBrowser(actions[name], params, caller());
     } else {
       // 业务工具由扩展中的当前站点包校验和执行，MCP 主体不保存业务接口。
       result = await callBrowser("call_tool", { name, arguments: args }, caller());
     }
-    if (["create_site","delete_site","save_site_tools","update_site_tool","delete_site_tool","delete_site_tools"].includes(name)) await refreshTools().catch(()=>{});
+    if (["create_site","update_site","delete_site","save_site_tools","update_site_tool","delete_site_tool","delete_site_tools"].includes(name)) await refreshTools().catch(()=>{});
     if (result?.image && /^image\/(png|jpeg|gif|webp|bmp)$/.test(result.image.mimeType) && typeof result.image.data === "string") {
       const {image, ...metadata} = result;
       return {content:[{type:"text",text:JSON.stringify(metadata,null,2)},{type:"image",mimeType:image.mimeType,data:image.data}]};

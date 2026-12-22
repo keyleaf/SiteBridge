@@ -76,3 +76,49 @@ test('management refresh batches shared-origin permissions while retaining scope
  const h=fixture(t);await seed(h);let queries=0;h.api.permissions.contains=async()=>{queries++;return true;};
  const state=await h.handle('manage',{operation:'workspace'});assert.equal(queries,1);assert.deepEqual(state.allowedSitesByWorkspace,{a:['same'],b:['same']});assert.equal(state.fixedTokensByWorkspace.a.same,true);assert.equal(state.fixedTokensByWorkspace.b.same,true);assert.equal(state.siteCredentials,undefined);
 });
+
+test('site_overview groups scoped IDs, refreshes descriptions and respects permissions', async t => {
+  const h = fixture(t);
+  await seed(h);
+  const describe = async () => (await h.handle('list_tools')).managementTools[0].description;
+  const overview = await h.handle('site_overview');
+  assert.equal(overview.total, 2);
+  assert.deepEqual(overview.workspaces.map(w => [w.workspaceId, w.sites[0].siteId]), [['a','same'],['b','same']]);
+  const before = await describe();
+  assert.match(before, /【A】（AI 默认工作空间）/);
+  assert.doesNotMatch(before + JSON.stringify(overview), /-secret/);
+  await h.store.forWorkspace('a').saveGuide('same', 3, '查询日志\n下载制品');
+  const after = await describe();
+  assert.notEqual(after, before);
+  assert.match(after, /- a\n  地址：https:\/\/same.test\n  用途：查询日志 下载制品/);
+  assert.match(after, /- b\n  地址：https:\/\/same.test\n  用途：未填写/);
+  await h.handle('update_site', {siteId:'same',workspaceId:'a',changes:{enabled:false}});
+  assert.doesNotMatch(await describe(), /查询日志|【A】/);
+  h.api.permissions.contains = async () => false;
+  assert.equal((await h.handle('site_overview')).total, 0);
+  assert.doesNotMatch(await describe(), /same.test/);
+});
+
+test('site_overview returns the full existing guide beyond the editing limit', async t => {
+  const h = fixture(t);
+  await seed(h);
+  const guide = '说明'.repeat(150) + '末尾内容';
+  h.data.siteConfigs.a.same.guide = guide;
+  const overview = await h.handle('site_overview');
+  assert.equal(overview.workspaces[0].sites[0].purpose, guide);
+  const { managementTools } = await h.handle('list_tools');
+  assert.ok(managementTools[0].description.includes('用途：' + guide));
+});
+
+test('site_overview puts the AI default first without reordering other workspaces', async t => {
+  const h = fixture(t);
+  h.data.workspaces.push({id:'c',name:'C'});
+  await seed(h);
+  await h.store.forWorkspace('c').upsert({id:'same',name:'c',baseUrl:'https://same.test',workspaceId:'c',enabled:true,allowWrite:false});
+  await h.store.setDefaultWorkspace('c');
+  const overview = await h.handle('site_overview');
+  assert.deepEqual(overview.workspaces.map(w => w.workspaceId), ['c','a','b']);
+  const { managementTools } = await h.handle('list_tools');
+  assert.match(managementTools[0].description, /【C】（AI 默认工作空间）.*【A】.*【B】/s);
+  assert.deepEqual(h.data.workspaces.map(w => w.id), ['a','b','c']);
+});

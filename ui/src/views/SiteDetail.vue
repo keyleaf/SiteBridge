@@ -1,4 +1,5 @@
 <script setup>
+import { SITE_GUIDE_LIMIT } from "../../../shared/site-guide.js";
 import ToolLocationCopy from "../components/ToolLocationCopy.vue";
 import { inject, computed, ref, reactive, watch } from "vue";
 import { ElMessage } from "element-plus";
@@ -80,6 +81,11 @@ function authorize() {
   });
 }
 function saveBasic() {
+  const guideChanged = !locked.value && basic.guide !== config.value.guide;
+  if (guideChanged && basic.guide.length > SITE_GUIDE_LIMIT) {
+    ElMessage.error(t("网站说明不能超过 300 字"));
+    return;
+  }
   let baseUrl;
   try {
     baseUrl = normalizeBaseUrl(basic.baseUrl);
@@ -102,7 +108,7 @@ function saveBasic() {
         groupId: basic.groupId,
       },
       revision: config.value.revision,
-      ...(!locked.value ? { guide: basic.guide } : {}),
+      ...(guideChanged ? { guide: basic.guide } : {}),
     });
     c.dirty.value = false;
     await c.refresh();
@@ -212,6 +218,9 @@ async function copyPrompt() {
             ><el-form-item :label="t('网站说明')"
               ><el-input
                 v-model="basic.guide"
+                :maxlength="SITE_GUIDE_LIMIT"
+                show-word-limit
+                :placeholder="t('只填写业务用途和主要功能，最多 300 字')"
                 type="textarea"
                 :rows="5"
                 :readonly="locked" /></el-form-item></el-form
