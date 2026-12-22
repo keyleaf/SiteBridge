@@ -166,7 +166,8 @@ test("Vue management navigates directories, edits tools and uses real backend va
   const h = await setup(page);
   await page.getByRole("heading", { name: "LCRJ", exact: true }).click();
   await page.getByRole("heading", { name: "本地 Nacos", exact: true }).click();
-  await expect(page.getByRole("tab", { name: "MCP 工具 1" })).toBeVisible();
+  await expect(page.getByRole("tab", { name: "基本信息", exact: true })).toHaveAttribute("aria-selected", "true");
+  await page.getByRole("tab", { name: /^MCP 工具/ }).click();
   await page.getByText("list_configs", { exact: true }).click();
   await expect(
     page.getByRole("heading", { name: "list_configs" }),
@@ -281,6 +282,7 @@ test("tool edits preserve JSON Schema and request hooks independently", async ({
   const h = await setup(page);
   await page.getByRole("heading", { name: "LCRJ", exact: true }).click();
   await page.getByRole("heading", { name: "本地 Nacos", exact: true }).click();
+  await page.getByRole("tab", { name: /^MCP 工具/ }).click();
   await page.getByText("list_configs", { exact: true }).click();
   await page.getByLabel("备注", { exact: true }).fill("Browser verified");
   await page.getByRole("button", { name: "钩子配置" }).click();
@@ -614,6 +616,7 @@ test("site tool lists scroll independently of header, search and detail editor",
   await page.getByRole("menuitem", { name: "站点管理", exact: true }).click();
   await page.getByRole("heading", { name: "LCRJ", exact: true }).click();
   await page.getByRole("heading", { name: "本地 Nacos", exact: true }).click();
+  await page.getByRole("tab", { name: /^MCP 工具/ }).click();
   await page.getByText("list_configs", { exact: true }).click();
   const siteSearch = page.getByPlaceholder("搜索工具名称或说明");
   const siteSearchTop = (await siteSearch.boundingBox()).y;
@@ -1448,6 +1451,6 @@ test("site URL click area follows text and whitespace opens site details", async
     sizes.anchor.x + sizes.anchor.width + 8,
     sizes.anchor.y + sizes.anchor.height / 2,
   );
-  await expect(page.getByRole("tab", { name: "MCP 工具 1" })).toBeVisible();
+  await expect(page.getByRole("tab", { name: "基本信息", exact: true })).toHaveAttribute("aria-selected", "true");
   expect(popups).toHaveLength(0);
 });

@@ -7,9 +7,10 @@ import {
 } from "../../../extension/preferences.js";
 import { subscriptionForWorkspace } from "../../../shared/subscriptions.js";
 export const Context = Symbol("SiteBridge");
+const defaultTab = view => view === "site" ? "basic" : "tools";
 export function readRoute(hash = location.hash) {
   const [path, query = ""] = hash.replace(/^#/, "").split("?"),
-    [view = "overview", id, tab = "tools"] = path.split("/");
+    [view = "overview", id, tab = defaultTab(view)] = path.split("/");
   return {
     view: view || "overview",
     id: decodeURIComponent(id || ""),
@@ -130,7 +131,7 @@ export function createContext(api = globalThis.chrome) {
       closeOnClickModal: false,
     });
   }
-  async function go(view, id = "", tab = "tools", wid = workspaceId.value) {
+  async function go(view, id = "", tab = defaultTab(view), wid = workspaceId.value) {
     if (dirty.value) {
       await confirm(t("放弃尚未保存的修改？"));
       dirty.value = false;
