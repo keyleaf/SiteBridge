@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "incognito": "spanning",
   "name": "SiteBridge",
-  "version": "0.28.0",
+  "version": "0.29.0",
   "description": "使用浏览器登录态调用已授权站点接口，支持专用工具和网络请求探索。",
   "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEApzdmFQSXqs0XXukTNa7Z52oacSrdZylvLpYOsCA+Ylzpm/TLZigyl0aCa8h9AXmlI3Ui5VK/stUUEuUveUsW1i9C7f0DeY+e5j/YyQ8RXHEeb/saVx6DbDTzhgenJHcxyqTYbJr1JDSKEHPNoFuozaZ7KdZgkM10+7XjFDK9DjN9FFqDkEGoLkmGy49KM0RvdzWLlkcB/RMbESH5/MLZOXIBQR9SzQrWPV1PQ7fbl3ZUIJDI5j5wMjlYfjIbwaOe6qWPoy7rU/bqvI5j1aNxAbOGLjwc5sPj13wuenkdd+70VD/mmqi13/GUdtmsZedY1zisdaBttLIPofjGS9IpCQIDAQAB",
   "permissions": [

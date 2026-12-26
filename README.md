@@ -2,7 +2,7 @@
 
 让 AI 通过 Chrome 访问你授权的网站，帮你查工单、看构建日志或下载附件。
 
-适用于 macOS、Linux x64 和 Windows x64（待实机验证）的 Google Chrome。AI 客户端需支持本地 MCP 服务。
+适用于 macOS、Linux x64 和 Windows x64的 Google Chrome。AI 客户端需支持本地 MCP 服务。
 
 [下载安装包](https://github.com/keyleaf/SiteBridge/releases) · [手动安装](DEVELOPMENT.md#手动安装)
 

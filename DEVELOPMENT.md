@@ -54,7 +54,7 @@ npm run install:host
 
 ## 手动安装
 
-需要桌面版 Google Chrome 和支持本地 MCP 服务（stdio）的 AI 客户端。已在 Apple Silicon Mac 验证，Linux 和 Windows x64 待实机验证。用运行 Chrome 的账号安装，无需管理员权限。
+需要桌面版 Google Chrome 和支持本地 MCP 服务（stdio）的 AI 客户端。已在 Apple Silicon Mac 和 Windows x64 验证，Linux 待实机验证。用运行 Chrome 的账号安装，无需管理员权限。
 
 ### 安装桥接程序
 
