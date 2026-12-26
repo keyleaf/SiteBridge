@@ -15,12 +15,13 @@ import {installHost,chromeHostDirectory} from "../scripts/install-host.mjs";
 const run=promisify(execFile);
 
 test("安装器选择对应系统的 Chrome 用户目录，未支持的平台明确拒绝",()=>{
-  assert.equal(chromeHostDirectory('/fixture','darwin'),'/fixture/Library/Application Support/Google/Chrome/NativeMessagingHosts');
-  assert.equal(chromeHostDirectory('/fixture','linux'),'/fixture/.config/google-chrome/NativeMessagingHosts');
-  assert.throws(()=>chromeHostDirectory('/fixture','win32'),/Windows 尚未支持/);
+  assert.equal(chromeHostDirectory('/fixture','darwin'),path.normalize('/fixture/Library/Application Support/Google/Chrome/NativeMessagingHosts'));
+  assert.equal(chromeHostDirectory('/fixture','linux'),path.normalize('/fixture/.config/google-chrome/NativeMessagingHosts'));
+  assert.equal(chromeHostDirectory('/fixture','win32'),path.join('/fixture','.site-bridge','config'));
+  assert.throws(()=>chromeHostDirectory('/fixture','other'),/不支持/);
 });
 
-test("分发包安装后无需源码、原分发目录、node_modules 或 nvm，失败更新保持原安装",async t=>{
+test("分发包安装后无需源码、原分发目录、node_modules 或 nvm，失败更新保持原安装",{skip:process.platform==="win32"},async t=>{
   const root=await fs.mkdtemp(path.join(os.tmpdir(),'bridge-install-'));t.after(()=>fs.rm(root,{recursive:true,force:true}));
   const payload=path.join(root,'source payload'),home=path.join(root,"user's home with spaces");
   await fs.mkdir(payload,{recursive:true});
@@ -91,7 +92,7 @@ test("分发包安装后无需源码、原分发目录、node_modules 或 nvm，
   assert(!(await fs.readFile(path.join(home,'.site-bridge/config/mcp-config.json'),'utf8')).includes(payload));
 });
 
-test("旧版根目录升级失败可回滚，成功后保留 socket、日志及用户文件",async t=>{
+test("旧版根目录升级失败可回滚，成功后保留 socket、日志及用户文件",{skip:process.platform==="win32"},async t=>{
   const home=await fs.mkdtemp(path.join(os.tmpdir(),"bridge-upgrade-"));
   t.after(()=>fs.rm(home,{recursive:true,force:true}));
   const dir=path.join(home,".site-bridge");
@@ -119,7 +120,7 @@ test("旧版根目录升级失败可回滚，成功后保留 socket、日志及�
   assert.equal(JSON.parse(await fs.readFile(result.configFile,"utf8")).mcpServers["site-bridge"].command,path.join(dir,"bin/mcp.sh"));
 });
 
-test("从符号链接目录运行分发包安装脚本会实际安装", async t => {
+test("从符号链接目录运行分发包安装脚本会实际安装", {skip:process.platform==="win32"}, async t => {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), "sitebridge-release-"));
   t.after(() => fs.rm(root, { recursive: true, force: true }));
   const home = path.join(root, "home");
@@ -127,4 +128,52 @@ test("从符号链接目录运行分发包安装脚本会实际安装", async t 
   await fs.symlink(path.resolve("dist"), link, "dir");
   await run(path.join(link, "install.sh"), [], { env: { ...process.env, HOME: home } });
   await fs.access(path.join(home, ".site-bridge/bin/mcp.sh"), fs.constants.X_OK);
+});
+
+test("Windows x64 安装保留路径、注册失败回滚、MCP 和 Native Host 通过命名管道通信",
+  {skip: process.platform !== "win32", timeout: 45000}, async t => {
+  const home = await fs.mkdtemp(path.join(os.tmpdir(), "SiteBridge 测试 "));
+  const releaseRoot = path.resolve("dist");
+  const dir = path.join(home, ".site-bridge");
+  const keyFile = path.join(dir, "config/pipe.key");
+  const register = async file => {
+    const manifest = JSON.parse(await fs.readFile(file, "utf8"));
+    assert.equal(manifest.path, path.join(dir, "bin/native-host.cmd"));
+    assert.equal(manifest.type, "stdio");
+    assert.equal(manifest.allowed_origins.length, 1);
+  };
+  t.after(() => fs.rm(home, {recursive:true, force:true, maxRetries:5}));
+  const result = await installHost({home, releaseRoot, register});
+  const key = await fs.readFile(keyFile, "utf8");
+  assert.match(key, /^[0-9a-f]{64}$/);
+  const fail = async () => { throw new Error("registry failure"); };
+  await assert.rejects(installHost({home, releaseRoot, register:fail}), /registry failure/);
+  assert.equal(await fs.readFile(keyFile, "utf8"), key);
+  const {command, args} = JSON.parse(await fs.readFile(result.configFile,"utf8")).mcpServers["site-bridge"];
+  assert.equal(command, path.join(dir, "bin/node.exe"));
+  assert.deepEqual(args, [path.join(dir, "runtime/mcp.mjs")]);
+  const env = {...process.env, CHROME_MCP_BRIDGE_DIR:dir};
+  const host = spawn(process.env.ComSpec, ["/d","/c","native-host.cmd"], {
+    cwd:path.dirname(result.nativeLauncher), env, windowsHide:true, stdio:["pipe","pipe","inherit"]
+  });
+  const closed = new Promise(resolve => host.once("close", resolve));
+  const client = new Client({name:"windows-install-test",version:"1"});
+  try {
+    let ready = false;
+    host.stdout.on("data",frameDecoder(message => {
+      assert(!Object.hasOwn(message,"pipeKey"));
+      if(message.action==="client_presence") { ready=true; return; }
+      const result = message.action==="list_tools" ? {managementTools,tools:explorationTools} : {connected:true};
+      host.stdin.write(encodeFrame({id:message.id,result}));
+    }));
+    for(let i=0; i<100 && !ready && host.exitCode===null; i++) await pause(50);
+    assert(ready,"Native Host 未发出就绪消息");
+    await client.connect(new StdioClientTransport({command,args,env}));
+    const status = await client.callTool({name:"bridge_status",arguments:{}});
+    assert.equal(JSON.parse(status.content[0].text).connected,true);
+  } finally {
+    await client.close();
+    host.stdin.end();
+    await closed;
+  }
 });

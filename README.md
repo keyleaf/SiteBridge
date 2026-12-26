@@ -2,7 +2,7 @@
 
 让 AI 通过 Chrome 访问你授权的网站，帮你查工单、看构建日志或下载附件。
 
-适用于 macOS 和 Linux 的 Google Chrome，暂不支持 Windows。AI 客户端需支持本地 MCP 服务。
+适用于 macOS、Linux x64 和 Windows x64（待实机验证）的 Google Chrome。AI 客户端需支持本地 MCP 服务。
 
 [下载安装包](https://github.com/keyleaf/SiteBridge/releases) · [手动安装](DEVELOPMENT.md#手动安装)
 
@@ -10,14 +10,14 @@
 
 把下面这段话发给能在本机运行命令的 AI（例如 Codex）。如果 AI 无法操作本机，请按[手动安装](DEVELOPMENT.md#手动安装)操作。
 
-> 请帮我安装 https://github.com/keyleaf/SiteBridge 并接入当前 AI 客户端。先读仓库的 DEVELOPMENT.md，检查本机环境和已有配置。有匹配的分发包就用分发包，否则从源码构建。保留已有配置，使用安装器输出的启动路径。需要我操作时，请告诉我具体步骤和完整路径。
+> 请帮我安装 https://github.com/keyleaf/SiteBridge 并接入当前 AI 客户端。先读仓库的 DEVELOPMENT.md，检查本机环境和已有配置。有匹配的分发包就用分发包，否则从源码构建。保留已有配置，使用安装器输出的启动命令和参数。需要我操作时，请告诉我具体步骤和完整路径。
 
 ## 2. 在 Chrome 加载扩展
 
 已安装过的用户在 `chrome://extensions` 点击「重新加载」即可。**不要移除扩展**，否则会丢失本地配置。首次安装按下面三步操作。
 
 1. 打开 `chrome://extensions`，开启「开发者模式」。
-2. 点击「加载已解压的扩展程序」，选择 **`~/.site-bridge/extension/`**。macOS 按 `Command + Shift + G` 可粘贴路径，Linux 按 `Ctrl + H` 可显示隐藏目录。
+2. 点击「加载已解压的扩展程序」，Windows 在地址栏输入 **`%USERPROFILE%\.site-bridge\extension`**，macOS 和 Linux 选择 **`~/.site-bridge/extension/`**。macOS 按 `Command + Shift + G` 可粘贴路径，Linux 按 `Ctrl + H` 可显示隐藏目录。
 3. 点击工具栏中的 SiteBridge 图标，进入「概览」，点击「检查连接」。
 
 ## 3. 交给 AI 使用

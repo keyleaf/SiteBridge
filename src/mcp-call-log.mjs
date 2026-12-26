@@ -13,7 +13,7 @@ export function createMcpCallLog(directory, { now = Date.now } = {}) {
     fs.mkdirSync(directory, { recursive: true, mode: 0o700 });
     const connection = new DatabaseSync(file);
     try {
-      fs.chmodSync(file, 0o600);
+      if (process.platform !== "win32") fs.chmodSync(file, 0o600);
       connection.exec(`
         PRAGMA busy_timeout = 5000;
         PRAGMA auto_vacuum = INCREMENTAL;

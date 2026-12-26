@@ -1,6 +1,15 @@
 name: Release SiteBridge
 
 on:
+  workflow_dispatch:
+    inputs:
+      target:
+        description: Build target
+        type: choice
+        default: all
+        options:
+          - all
+          - windows-x64
   push:
     tags:
       - 'v[0-9]+.[0-9]+.[0-9]+'
@@ -16,14 +25,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - runner: macos-15
-            target: macos-arm64
-          - runner: macos-15-intel
-            target: macos-x64
-          - runner: ubuntu-24.04
-            target: linux-x64
-    runs-on: ${{ matrix.runner }}
+        target: ${{ fromJSON(inputs.target == 'windows-x64' && '["windows-x64"]' || '["macos-arm64","macos-x64","linux-x64","windows-x64"]') }}
+    runs-on: ${{ fromJSON('{"macos-arm64":"macos-15","macos-x64":"macos-15-intel","linux-x64":"ubuntu-24.04","windows-x64":"windows-2022"}')[matrix.target] }}
     timeout-minutes: 20
     env:
       TARGET: ${{ matrix.target }}
@@ -42,19 +45,22 @@ jobs:
           const assert = require('node:assert/strict');
           const version = require('./package.json').version;
           assert.match(version, /^\d+\.\d+\.\d+$/);
-          assert.equal(process.env.GITHUB_REF_NAME, 'v' + version);
+          const tag = 'v' + version;
+          if (process.env.GITHUB_EVENT_NAME !== 'workflow_dispatch') assert.equal(process.env.GITHUB_REF_NAME, tag);
+          require('node:fs').appendFileSync(process.env.GITHUB_ENV, 'RELEASE_TAG=' + tag + '\n');
           assert.equal(require('./package-lock.json').version, version);
           assert.equal(require('./extension/manifest.json').version, version);
-          const os = process.platform === 'darwin' ? 'macos' : process.platform;
+          const os = { darwin: 'macos', win32: 'windows' }[process.platform] || process.platform;
           assert.equal(process.env.TARGET, os + '-' + process.arch);
           JS
       - run: npm ci
       - run: npm run build
       - run: node --test test/install-host.test.mjs
       - name: Package and test extracted installer
+        if: runner.os != 'Windows'
         shell: bash
         run: |
-          name="SiteBridge-$GITHUB_REF_NAME-$TARGET"
+          name="SiteBridge-$RELEASE_TAG-$TARGET"
           stage="$(mktemp -d)"
           trap 'rm -rf "$stage"' EXIT
           mkdir "$stage/$name" "$stage/test" "$stage/home"
@@ -67,15 +73,36 @@ jobs:
           test -x "$stage/home/.site-bridge/bin/mcp.sh"
           test -x "$stage/home/.site-bridge/bin/native-host.sh"
           test -s "$stage/home/.site-bridge/extension/manifest.json"
+      - name: Package and test Windows ZIP
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $name = "SiteBridge-$env:RELEASE_TAG-$env:TARGET"
+          $stage = Join-Path $env:RUNNER_TEMP $name
+          $test = Join-Path $env:RUNNER_TEMP 'Extracted package'
+          New-Item -ItemType Directory -Path $stage, 'dist/assets' -Force | Out-Null
+          Copy-Item -Path dist/extension,dist/runtime,dist/node.exe,dist/install.mjs,dist/install.cmd,dist/release.json -Destination $stage -Recurse
+          $archive = "dist/assets/$name.zip"
+          Compress-Archive -Path $stage -DestinationPath $archive
+          Expand-Archive -Path $archive -DestinationPath $test
+          & "$test\$name\install.cmd" --no-pause
+          if ($LASTEXITCODE -ne 0) { throw "Installer failed" }
+          $key = 'HKCU:\Software\Google\Chrome\NativeMessagingHosts\com.chrome_mcp_bridge.host'
+          $manifest = (Get-Item $key).GetValue('')
+          $hostPath = (Get-Content -Raw -LiteralPath $manifest | ConvertFrom-Json).path
+          if ($hostPath -ne "$HOME\.site-bridge\bin\native-host.cmd" -or !(Test-Path -LiteralPath $hostPath)) {
+            throw "Chrome registration failed"
+          }
       - uses: actions/upload-artifact@v4
         with:
           name: package-${{ matrix.target }}
-          path: dist/assets/SiteBridge-${{ github.ref_name }}-${{ matrix.target }}.tar.gz
+          path: dist/assets/SiteBridge-${{ env.RELEASE_TAG }}-${{ matrix.target }}.*
           if-no-files-found: error
           compression-level: 0
           retention-days: 3
 
   publish:
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/')
     needs: build
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -94,9 +121,9 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: |
-          files=(SiteBridge-"$GITHUB_REF_NAME"-{macos-arm64,macos-x64,linux-x64}.tar.gz)
+          files=(SiteBridge-"$GITHUB_REF_NAME"-{macos-arm64,macos-x64,linux-x64}.tar.gz "SiteBridge-$GITHUB_REF_NAME-windows-x64.zip")
           sha256sum "${files[@]}" > SHA256SUMS
           gh release create "$GITHUB_REF_NAME" --verify-tag --generate-notes \
             --title "SiteBridge $GITHUB_REF_NAME" \
-            --notes "下载对应系统和架构的 tar.gz，解压后运行 ./install.sh。详见 [安装指南]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/blob/$GITHUB_REF_NAME/README.md)。" \
+            --notes "Windows x64 请解压 ZIP 并运行 install.cmd。macOS 和 Linux 请解压对应的 tar.gz 并运行 ./install.sh。详见 [安装指南]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/blob/$GITHUB_REF_NAME/README.md)。" \
             "${files[@]}" SHA256SUMS

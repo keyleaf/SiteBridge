@@ -1,5 +1,5 @@
 import net from "node:net";
-import { socketPath } from "./paths.mjs";
+import { socketPath, pipeKey } from "./paths.mjs";
 import { encodeFrame, frameDecoder } from "./frames.mjs";
 
 // A dedicated local connection represents the lifetime of one initialized MCP session.
@@ -10,7 +10,7 @@ export function registerClientPresence(info, { path = socketPath, retryMs = 1500
     const current = net.createConnection(path); socket = current;
     current.unref();
     current.on("connect", () => {
-      try { current.write(encodeFrame({action:"register_client",params:{name:info?.name,title:info?.title,version:info?.version}})); }
+      try { current.write(encodeFrame({pipeKey,action:"register_client",params:{name:info?.name,title:info?.title,version:info?.version}})); }
       catch { current.destroy(); }
     });
     const decode = frameDecoder(response => { if (response.error) current.destroy(); });

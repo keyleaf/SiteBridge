@@ -4,7 +4,7 @@
 
 ## 架构
 
-AI 客户端通过标准输入输出启动 MCP 服务。MCP 服务通过本地 Unix 套接字连接 Native Host。Chrome 启动 Native Host，通过 Native Messaging 将请求交给扩展后台。扩展核对站点权限，在匹配的浏览器页签中执行请求。
+AI 客户端通过标准输入输出启动 MCP 服务。MCP 服务通过本地 Unix 套接字（macOS、Linux）或命名管道（Windows）连接 Native Host。Chrome 启动 Native Host，通过 Native Messaging 将请求交给扩展后台。扩展核对站点权限，在匹配的浏览器页签中执行请求。
 
 | 环节 | 代码入口 |
 | --- | --- |
@@ -27,20 +27,21 @@ git tag -a "$tag" -m "SiteBridge $tag"
 git push origin "refs/tags/$tag"
 ```
 
-3. 在 [Actions](https://github.com/keyleaf/SiteBridge/actions/workflows/release.yml) 查看构建。三个平台分别构建、运行安装测试并解压试装。全部通过后，工作流使用 GitHub 自带的令牌创建 Release，上传以下文件。
+3. 在 [Actions](https://github.com/keyleaf/SiteBridge/actions/workflows/release.yml) 查看构建。四个目标平台分别构建、运行安装测试并解压试装。全部通过后，工作流使用 GitHub 自带的令牌创建 Release，上传以下文件。
 
 | 文件后缀 | 适用平台 |
 | --- | --- |
 | `macos-arm64.tar.gz` | Apple 芯片 Mac |
 | `macos-x64.tar.gz` | Intel Mac |
 | `linux-x64.tar.gz` | Linux x86-64 |
-| `SHA256SUMS` | 三个安装包的 SHA-256 校验值 |
+| `windows-x64.zip` | Windows x64 |
+| `SHA256SUMS` | 四个安装包的 SHA-256 校验值 |
 
-普通分支推送不触发发布。如果构建失败，先查看失败步骤。若发布中断，重试前检查 Releases 是否已有同名草稿或已发布版本，工作流不会覆盖已有 Release。
+在 Actions 中选择 Release SiteBridge → Run workflow 可试打包并下载构建产物，不创建 Release。普通分支推送不触发发布。如果构建失败，先查看失败步骤。若发布中断，重试前检查 Releases 是否已有同名草稿或已发布版本，工作流不会覆盖已有 Release。
 
 ## 从源码安装
 
-使用 Node.js 22.12 或更高版本和 npm，已验证版本为 22.14.0。解压 [GitHub 源码](https://github.com/keyleaf/SiteBridge/archive/refs/heads/main.zip)，在包含 `package.json` 的项目根目录依次执行：
+Windows 请使用 x64 版 Node.js 和命令提示符。使用 Node.js 22.12 或更高版本和 npm，已验证版本为 22.14.0。解压 [GitHub 源码](https://github.com/keyleaf/SiteBridge/archive/refs/heads/main.zip)，在包含 `package.json` 的项目根目录依次执行：
 
 ```bash
 node --version
@@ -53,29 +54,37 @@ npm run install:host
 
 ## 手动安装
 
-需要桌面版 Google Chrome 和支持本地 MCP 服务（stdio）的 AI 客户端。已在 Apple Silicon Mac 验证，Linux 待实机验证，暂不支持 Windows。用运行 Chrome 的账号安装，无需 `sudo`。
+需要桌面版 Google Chrome 和支持本地 MCP 服务（stdio）的 AI 客户端。已在 Apple Silicon Mac 验证，Linux 和 Windows x64 待实机验证。用运行 Chrome 的账号安装，无需管理员权限。
 
 ### 安装桥接程序
 
 在 [GitHub Releases](https://github.com/keyleaf/SiteBridge/releases) 查找与你的系统和处理器匹配的分发包。**没有对应版本，或只有 Source code？** 请按[从源码安装](#从源码安装)操作，完成后继续下一步。
 
-分发包已内置 Node.js。完整解压后，在包含 `install.sh` 的文件夹打开终端，运行：
+分发包已内置 Node.js。请先完整解压。
 
-```bash
-./install.sh
-```
+- Windows x64 双击 `install.cmd`，成功后按任意键关闭。
+- macOS 和 Linux 在解压目录打开终端，运行 `./install.sh`。
 
 看到「Native Host 已注册」后，程序已安装到 `~/.site-bridge/`。记下终端显示的扩展目录和 MCP 启动命令。
 
 ### 加载 Chrome 扩展
 
 1. 打开 `chrome://extensions`，启用「开发者模式」。
-2. 点击「加载已解压的扩展程序」，选择 **`~/.site-bridge/extension/`**。在 macOS 选择窗口按 `Command + Shift + G` 可粘贴路径，Linux 按 `Ctrl + H` 可显示隐藏目录。
+2. 点击「加载已解压的扩展程序」，Windows 在地址栏输入 `%USERPROFILE%\.site-bridge\extension`，macOS 和 Linux 选择 **`~/.site-bridge/extension/`**。在 macOS 选择窗口按 `Command + Shift + G` 可粘贴路径，Linux 按 `Ctrl + H` 可显示隐藏目录。
 3. 点击 Chrome 工具栏中的 SiteBridge 图标，在「概览」点击「检查连接」。
 
 ### 配置 AI 客户端
 
-**Codex CLI** 在终端运行：
+Windows 安装目录为 `%USERPROFILE%\.site-bridge`。安装器生成的 `config\mcp-config.json` 已包含当前用户的绝对路径。
+
+**Codex CLI（Windows PowerShell）**
+
+```powershell
+codex mcp add site-bridge -- "$env:USERPROFILE\.site-bridge\bin\node.exe" "$env:USERPROFILE\.site-bridge\runtime\mcp.mjs"
+codex mcp list
+```
+
+**Codex CLI（macOS、Linux）**
 
 ```bash
 codex mcp add site-bridge -- "$HOME/.site-bridge/bin/mcp.sh"
@@ -88,8 +97,8 @@ codex mcp list
 | --- | --- |
 | 名称 | `site-bridge` |
 | 传输方式 | `stdio` |
-| 启动命令 | 安装器输出的 `bin/mcp.sh` 完整路径 |
-| 参数 | 留空 |
+| 启动命令 | Windows 使用 `bin\node.exe` 的完整路径，其他系统使用 `bin/mcp.sh` 的完整路径 |
+| 参数 | Windows 填一个参数，即 `runtime\mcp.mjs` 的完整路径，其他系统留空 |
 
 使用 JSON 配置时，从 `~/.site-bridge/config/mcp-config.json` 复制 `site-bridge` 条目，合并到客户端的 `mcpServers` 中，保留其他服务。安装器只生成示例，每个客户端需单独配置。
 
@@ -99,9 +108,9 @@ codex mcp list
 
 **不要先卸载扩展**，移除扩展会清除本地站点配置。
 
-1. 断开 MCP 连接，使用新版分发包或源码重新执行[安装桥接程序](#安装桥接程序)的步骤。
-2. 旧版用户只需改一次启动路径，将客户端中的 `~/.site-bridge/mcp.sh` 改为 `~/.site-bridge/bin/mcp.sh` 对应的绝对路径。已使用新路径可跳过。
-3. 在 `chrome://extensions` 重新加载 SiteBridge，再重连 MCP，按[快速上手](README.md#3-交给-ai-使用)检查连接。
+1. 断开 MCP 连接。Windows 还需完全退出 Chrome 和占用桥接程序的 AI 客户端。使用新版分发包或源码重新执行[安装桥接程序](#安装桥接程序)的步骤。
+2. macOS 和 Linux 旧版用户只需改一次启动路径，将客户端中的 `~/.site-bridge/mcp.sh` 改为 `~/.site-bridge/bin/mcp.sh` 对应的绝对路径。已使用新路径可跳过。
+3. 在 `chrome://extensions` 重新加载 SiteBridge（Windows 先重新打开 Chrome），再重连 MCP，按[快速上手](README.md#3-交给-ai-使用)检查连接。
 
 若使用上面的 Codex CLI 默认配置，可运行 `codex mcp remove site-bridge` 后重新[添加服务](#配置-ai-客户端)。有自定义参数或环境变量时，只修改原配置里的启动路径。
 
@@ -110,7 +119,7 @@ codex mcp list
 1. **先备份。** 只需部分站点和工具，可用本地导出。要保留固定凭据和订阅，请使用加密个人备份，点击「立即同步」，确认成功后另存备份链接及密码。[了解备份范围](#导入导出备份与分享)
 2. 在各 AI 客户端移除服务。Codex CLI 执行 `codex mcp remove site-bridge`。
 3. 在 `chrome://extensions` 移除 SiteBridge，然后退出 Chrome。若多个 Chrome 配置文件共用安装，请先分别备份和移除扩展。
-4. 在文件管理器中找到下表对应的注册文件。确认 `path` 指向本次安装的 `native-host.sh` 后，仅将该文件移至废纸篓。
+4. Windows 使用下方 PowerShell 命令移除当前用户的注册项。macOS 和 Linux 在文件管理器中找到下表对应的注册文件。确认 `path` 指向本次安装的 `native-host.sh` 后，仅将该文件移至废纸篓。
 5. 如需保留日志，先另存 `~/.site-bridge/logs/`。检查没有其他要保留的文件后，将 `~/.site-bridge/` 移至废纸篓。云端备份和分享仍会保留。
 
 | 系统 | Chrome 注册文件 |
@@ -118,14 +127,24 @@ codex mcp list
 | macOS | `~/Library/Application Support/Google/Chrome/NativeMessagingHosts/com.chrome_mcp_bridge.host.json` |
 | Linux | `~/.config/google-chrome/NativeMessagingHosts/com.chrome_mcp_bridge.host.json` |
 
+Windows 卸载时，仅当注册项指向本次安装的清单才删除该默认值。
+
+```powershell
+$key = 'HKCU:\Software\Google\Chrome\NativeMessagingHosts\com.chrome_mcp_bridge.host'
+if ((Get-Item $key).GetValue('') -eq "$env:USERPROFILE\.site-bridge\config\com.chrome_mcp_bridge.host.json") {
+  reg.exe delete "HKCU\Software\Google\Chrome\NativeMessagingHosts\com.chrome_mcp_bridge.host" /ve /f /reg:64
+}
+```
+
 ## 常见问题
 
 | 问题 | 处理方法 |
 | --- | --- |
-| 找不到 `install.sh` | 检查是否下载了源码包，参阅[从源码安装](#从源码安装)。 |
+| Windows 提示文件占用 | 完全退出 Chrome 和 MCP 客户端后重试，保留原安装目录和扩展。 |
+| 找不到 `install.sh` 或 `install.cmd` | 检查是否下载了源码包，参阅[从源码安装](#从源码安装)。 |
 | 安装提示权限不足 | 确认分发包可信且缺少执行权限后，在解压目录运行 `chmod u+x install.sh node` 再安装。 |
-| Chrome 显示桥接未连接 | 确认扩展已启用，注册文件中的路径指向 `bin/native-host.sh`。路径错误时重新安装并重载扩展。 |
-| AI 找不到工具 | 检查启动命令是否为绝对路径。运行 `echo "$HOME/.site-bridge/bin/mcp.sh"` 可查看路径，修改后重连。 |
+| Chrome 显示桥接未连接 | 确认扩展已启用，注册文件中的路径指向 `bin/native-host.sh`（Windows 为 `bin\native-host.cmd`）。路径错误时重新安装并重载扩展。 |
+| AI 找不到工具 | 检查启动命令是否为绝对路径。核对 `config/mcp-config.json` 的 command 和 args，修改后重连。 |
 | 找不到站点 | 检查工作空间、站点启用状态和 Chrome 网站访问权限。 |
 
 ## 开发与构建
@@ -145,6 +164,8 @@ codex mcp list
 ├── logs/            调用日志，运行后生成
 └── bridge.sock      桥接通信文件，运行时创建
 ```
+
+Windows 的 `bin` 包含 `node.exe` 和 `native-host.cmd`，使用命名管道，无 `bridge.sock`。Chrome 注册清单和本机管道密钥 `pipe.key` 位于 `config`，请勿分享密钥。
 
 站点、工作空间和认证配置保存在 Chrome 的扩展存储中。**只复制安装目录无法备份这些配置。**
 

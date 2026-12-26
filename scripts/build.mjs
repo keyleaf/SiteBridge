@@ -21,10 +21,23 @@ console.log("扩展构建到 dist/extension");
 // 运行时依赖全部打包；分发及安装后无需源码目录、node_modules 或 nvm。
 await fs.rm("dist/runtime",{recursive:true,force:true});
 await build({outExtension:{".js":".mjs"},entryPoints:["src/mcp.mjs","src/native-host.mjs"],outdir:"dist/runtime",bundle:true,format:"esm",platform:"node",target:"node22",banner:{js:'import { createRequire as __bridgeCreateRequire } from "node:module"; const require = __bridgeCreateRequire(import.meta.url);'}});
-await fs.copyFile(process.execPath,"dist/node",fs.constants.COPYFILE_FICLONE);
-await fs.chmod("dist/node",0o700);
+const windows = process.platform === "win32";
+if (windows && process.arch !== "x64") throw new Error("Windows 分发包需要 x64 Node.js");
+const executable = windows ? "dist/node.exe" : "dist/node";
+await fs.copyFile(process.execPath, executable, fs.constants.COPYFILE_FICLONE);
 await fs.copyFile("scripts/install-host.mjs","dist/install.mjs");
-await fs.writeFile("dist/install.sh",'#!/bin/sh\nset -eu\nbridge_dir="$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)"\nexec "$bridge_dir/node" "$bridge_dir/install.mjs"\n',{mode:0o700});
-await fs.chmod("dist/install.sh",0o700);
+if (windows) {
+  await fs.writeFile("dist/install.cmd", [
+    "@echo off", "setlocal DisableDelayedExpansion", "chcp 65001 >nul",
+    '"%~dp0node.exe" "%~dp0install.mjs"',
+    'set "status=%errorlevel%"',
+    'if not "%status%"=="0" echo Installation failed. Close Chrome and MCP clients before retrying.',
+    'if /i not "%~1"=="--no-pause" pause', 'exit /b %status%', ""
+  ].join("\r\n"));
+} else {
+  await fs.chmod(executable,0o700);
+  await fs.writeFile("dist/install.sh",'#!/bin/sh\nset -eu\nbridge_dir="$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)"\nexec "$bridge_dir/node" "$bridge_dir/install.mjs"\n',{mode:0o700});
+  await fs.chmod("dist/install.sh",0o700);
+}
 await fs.writeFile("dist/release.json",JSON.stringify({platform:process.platform,arch:process.arch,nodeVersion:process.version},null,2)+"\n");
-console.log("分发包已生成到 dist，可直接运行 ./install.sh（"+process.platform+"/"+process.arch+"）");
+console.log("分发包已生成到 dist，可直接运行 "+(windows?"install.cmd":"./install.sh")+"（"+process.platform+"/"+process.arch+"）");

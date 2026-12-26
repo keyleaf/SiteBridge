@@ -6,11 +6,11 @@ import { clientPresenceSummary } from "./client-presence.mjs";
 import fs from "node:fs/promises";
 import net from "node:net";
 import { randomUUID } from "node:crypto";
-import { socketPath, runtimeDir } from "./paths.mjs";
+import { socketPath, runtimeDir, windows, pipeKey } from "./paths.mjs";
 import { encodeFrame, frameDecoder, maxResponseFrameBytes } from "./frames.mjs";
 
 await fs.mkdir(runtimeDir, { recursive: true, mode: 0o700 });
-await fs.chmod(runtimeDir, 0o700);
+if (!windows) await fs.chmod(runtimeDir, 0o700);
 const callLogs = createMcpCallLog(path.join(runtimeDir, "logs"));
 const pending = new Map();
 const connections = new Set();
@@ -71,6 +71,7 @@ const server = net.createServer(socket => {
   const decode = frameDecoder(request => {
     if (dispatched) return;
     dispatched = true;
+    if (windows && request.pipeKey !== pipeKey) return socket.destroy();
     if (request.action === "register_client") {
       const params = request.params || {};
       const clean = (value, max) => typeof value === "string" ? value.trim().slice(0,max) : "";
@@ -130,9 +131,9 @@ async function removeStaleSocket() {
     });
   });
 }
-await removeStaleSocket();
+if (!windows) await removeStaleSocket();
 server.listen(socketPath, async () => {
-  try { await fs.chmod(socketPath, 0o600); publishClients(); }
+  try { if (!windows) await fs.chmod(socketPath, 0o600); publishClients(); }
   catch { shutdown(); }
 });
 server.on("error", shutdown);
