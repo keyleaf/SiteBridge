@@ -88,8 +88,16 @@ test('全页签捕获按时间与站点过滤，普通/无痕身份分离，关�
   await observe(4,'newer',1010,'new-private');
   await observe(4,'late-older',1005,'older-private');
   assert.deepEqual(await recorder.headers(f.site,4,'GET','/items'),{authorization:'new-private'});
-  clock+=10*60*1000;
-  assert.deepEqual(await recorder.list(f.site),{active:false,requests:[]});
+  const beforeExpiry = await recorder.list(f.site);
+  assert.equal(beforeExpiry.requests.length, 3);
+  clock += 10 * 60 * 1000;
+  await observe(1, 'after-expiry', clock, 'ignored');
+  const expired = await recorder.list(f.site);
+  assert.equal(expired.active, false);
+  assert.equal(expired.totalRequests, beforeExpiry.totalRequests);
+  assert.deepEqual(expired.requests, beforeExpiry.requests);
+  await recorder.clear(f.site);
+  assert.deepEqual((await recorder.list(f.site)).requests, []);
 });
 
 test('原始事件保留重复参数、完整表单、凭据、未知字段及重定向各阶段',async()=>{

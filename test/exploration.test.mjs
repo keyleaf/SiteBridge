@@ -47,7 +47,7 @@ test("通用请求拒绝跨域、目录穿越、凭据参数及未定义参数",
   assert.throws(()=>parseExploration("list_network_requests",{siteId:"a",format:"invalid"}));
 });
 
-test("捕获跨刷新保留完整请求，过滤越界请求，原始字节可还原，记录有界并过期", async () => {
+test("捕获跨刷新保留完整请求，过滤越界请求，原始字节可还原，到期停止并保留最近 100 条记录", async () => {
   const site = { id: "generic", enabled: true, baseUrl: "https://site.test/app" };
   const b = browser(site);
   let clock = 1000;
@@ -80,9 +80,15 @@ test("捕获跨刷新保留完整请求，过滤越界请求，原始字节可�
   await recorder.observe("before", { ...detail, requestId: "wrong-tab", tabId: 99 });
   assert.equal((await recorder.list(site)).requests.length, 1);
   for (let i = 0; i < 105; i++) await recorder.observe("before", { ...detail, requestId: "request" + i });
-  assert.equal((await recorder.list(site)).requests.length, 100);
+  const beforeExpiry = await recorder.list(site);
+  assert.equal(beforeExpiry.active, true);
+  assert.equal(beforeExpiry.requests.length, 100);
+  assert.equal(beforeExpiry.droppedRequests, 6);
   clock += 10 * 60 * 1000;
-  assert.deepEqual(await recorder.list(site), { active: false, requests: [] });
+  const expired = await recorder.list(site);
+  assert.equal(expired.active, false);
+  assert.deepEqual(expired.requests, beforeExpiry.requests);
+  assert.equal(expired.droppedRequests, beforeExpiry.droppedRequests);
   await recorder.start(site, 12);
   b.navigate("https://site.test/other/page");
   await recorder.observe("before", detail);
