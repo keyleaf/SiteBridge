@@ -19,7 +19,7 @@ export function validateDownloadFolder(value) {
 }
 
 export function registerDownloadDirectory(api) {
-  api.downloads.onDeterminingFilename.addListener((item, suggest) => {
+  function suggestFilename(item, suggest) {
     if (item.byExtensionId !== api.runtime.id) return;
     void api.storage.local
       .get("downloadSubdirectory")
@@ -37,8 +37,8 @@ export function registerDownloadDirectory(api) {
       )
       .catch(() => suggest());
     return true;
-  });
-  api.downloads.onChanged.addListener((change) => {
+  }
+  function rememberDirectory(change) {
     if (change.state?.current !== "complete") return;
     void (async () => {
       const [item] = await api.downloads.search({ id: change.id });
@@ -60,5 +60,22 @@ export function registerDownloadDirectory(api) {
         });
       }
     })().catch(console.error);
+  }
+
+  // Chrome may not expose downloads until the optional permission is granted.
+  function attach() {
+    const downloads = api.downloads;
+    if (!downloads) return;
+    for (const [event, handler] of [
+      [downloads.onDeterminingFilename, suggestFilename],
+      [downloads.onChanged, rememberDirectory],
+    ]) {
+      if (event && !event.hasListener?.(handler)) event.addListener(handler);
+    }
+  }
+
+  api.permissions?.onAdded?.addListener(({ permissions }) => {
+    if (permissions?.includes("downloads")) attach();
   });
+  attach();
 }

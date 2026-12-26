@@ -12,3 +12,23 @@ test("下载子目录验证与 Chrome 文件名建议",async()=>{
  assert.deepEqual(suggestion,{filename:"SiteBridge/text2.png",conflictAction:"uniquify"});
  assert.equal(listener({byExtensionId:"other"},()=>assert.fail()),undefined);
 });
+
+test("首次启动没有下载权限时可正常注册后台，授权和重新授权后仅监听一次", () => {
+  let grant;
+  const api = {permissions: {onAdded: {addListener(fn) { grant = fn; }}}};
+  assert.doesNotThrow(() => registerDownloadDirectory(api));
+  const listeners = [];
+  const event = () => ({
+    hasListener: fn => listeners.includes(fn),
+    addListener: fn => listeners.push(fn),
+  });
+  api.downloads = {onDeterminingFilename: event(), onChanged: event()};
+  grant({permissions:["cookies"]});
+  assert.equal(listeners.length, 0);
+  grant({permissions:["downloads"]});
+  grant({permissions:["downloads"]});
+  assert.equal(listeners.length, 2);
+  listeners.length = 0;
+  grant({permissions:["downloads"]});
+  assert.equal(listeners.length, 2);
+});
