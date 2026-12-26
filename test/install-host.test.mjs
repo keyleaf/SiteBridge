@@ -118,3 +118,13 @@ test("旧版根目录升级失败可回滚，成功后保留 socket、日志及�
   assert.equal(JSON.parse(await fs.readFile(registration,"utf8")).path,path.join(dir,"bin/native-host.sh"));
   assert.equal(JSON.parse(await fs.readFile(result.configFile,"utf8")).mcpServers["site-bridge"].command,path.join(dir,"bin/mcp.sh"));
 });
+
+test("从符号链接目录运行分发包安装脚本会实际安装", async t => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), "sitebridge-release-"));
+  t.after(() => fs.rm(root, { recursive: true, force: true }));
+  const home = path.join(root, "home");
+  const link = path.join(root, "release link");
+  await fs.symlink(path.resolve("dist"), link, "dir");
+  await run(path.join(link, "install.sh"), [], { env: { ...process.env, HOME: home } });
+  await fs.access(path.join(home, ".site-bridge/bin/mcp.sh"), fs.constants.X_OK);
+});

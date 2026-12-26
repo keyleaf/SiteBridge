@@ -118,4 +118,7 @@ async function main(){
   console.log("客户端配置：\n"+JSON.stringify(result.config,null,2));
   console.log("安装文件已独立复制，可移动或删除原分发目录。更新时重新安装，重载扩展并重连 MCP。安装目录直接更新，不保留历史运行副本。");
 }
-if(process.argv[1]&&path.resolve(process.argv[1])===fileURLToPath(import.meta.url)) main().catch(error=>{console.error(error.message);process.exitCode=1;});
+// Node resolves the entry module through symlinks, including macOS /var → /private/var.
+if (process.argv[1] && await fs.realpath(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  main().catch(error => { console.error(error.message); process.exitCode = 1; });
+}

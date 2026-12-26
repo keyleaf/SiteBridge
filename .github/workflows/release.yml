@@ -1,0 +1,102 @@
+name: Release SiteBridge
+
+on:
+  push:
+    tags:
+      - 'v[0-9]+.[0-9]+.[0-9]+'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: macos-15
+            target: macos-arm64
+          - runner: macos-15-intel
+            target: macos-x64
+          - runner: ubuntu-24.04
+            target: linux-x64
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 20
+    env:
+      TARGET: ${{ matrix.target }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '22.x'
+          package-manager-cache: false
+      - name: Check tag and runner
+        shell: bash
+        run: |
+          node <<'JS'
+          const assert = require('node:assert/strict');
+          const version = require('./package.json').version;
+          assert.match(version, /^\d+\.\d+\.\d+$/);
+          assert.equal(process.env.GITHUB_REF_NAME, 'v' + version);
+          assert.equal(require('./package-lock.json').version, version);
+          assert.equal(require('./extension/manifest.json').version, version);
+          const os = process.platform === 'darwin' ? 'macos' : process.platform;
+          assert.equal(process.env.TARGET, os + '-' + process.arch);
+          JS
+      - run: npm ci
+      - run: npm run build
+      - run: node --test test/install-host.test.mjs
+      - name: Package and test extracted installer
+        shell: bash
+        run: |
+          name="SiteBridge-$GITHUB_REF_NAME-$TARGET"
+          stage="$(mktemp -d)"
+          trap 'rm -rf "$stage"' EXIT
+          mkdir "$stage/$name" "$stage/test" "$stage/home"
+          cp -R dist/{extension,runtime,node,install.mjs,install.sh,release.json} "$stage/$name/"
+          mkdir -p dist/assets
+          archive="dist/assets/$name.tar.gz"
+          COPYFILE_DISABLE=1 tar -czf "$archive" -C "$stage" "$name"
+          tar -xzf "$archive" -C "$stage/test"
+          HOME="$stage/home" "$stage/test/$name/install.sh"
+          test -x "$stage/home/.site-bridge/bin/mcp.sh"
+          test -x "$stage/home/.site-bridge/bin/native-host.sh"
+          test -s "$stage/home/.site-bridge/extension/manifest.json"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: package-${{ matrix.target }}
+          path: dist/assets/SiteBridge-${{ github.ref_name }}-${{ matrix.target }}.tar.gz
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 3
+
+  publish:
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v5
+        with:
+          pattern: package-*
+          merge-multiple: true
+          path: assets
+      - name: Publish verified packages
+        working-directory: assets
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          files=(SiteBridge-"$GITHUB_REF_NAME"-{macos-arm64,macos-x64,linux-x64}.tar.gz)
+          sha256sum "${files[@]}" > SHA256SUMS
+          gh release create "$GITHUB_REF_NAME" --verify-tag --generate-notes \
+            --title "SiteBridge $GITHUB_REF_NAME" \
+            --notes "下载对应系统和架构的 tar.gz，解压后运行 ./install.sh。详见 [安装指南]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/blob/$GITHUB_REF_NAME/README.md)。" \
+            "${files[@]}" SHA256SUMS

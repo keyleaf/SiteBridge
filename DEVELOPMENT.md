@@ -16,6 +16,28 @@ AI 客户端通过标准输入输出启动 MCP 服务。MCP 服务通过本地 U
 
 站点工具、说明和认证规则按工作空间和站点 ID 独立保存。构建时不加载内置业务接口。工具定义由 [shared/tool-schema.js](shared/tool-schema.js) 校验，通过 `call_site_tool` 调用。已迁移配置中的来源字段只记录历史信息，不参与工具选择。
 
+## 发布正式版本
+
+1. 确认 `package.json`、`package-lock.json` 和 `extension/manifest.json` 的版本一致，提交并推送目标代码。
+2. 在目标提交上执行以下命令。标签必须为 `v主版本.次版本.修订号`，例如 `v0.28.0`。
+
+```bash
+tag="v$(node -p "require('./package.json').version")"
+git tag -a "$tag" -m "SiteBridge $tag"
+git push origin "refs/tags/$tag"
+```
+
+3. 在 [Actions](https://github.com/keyleaf/SiteBridge/actions/workflows/release.yml) 查看构建。三个平台分别构建、运行安装测试并解压试装。全部通过后，工作流使用 GitHub 自带的令牌创建 Release，上传以下文件。
+
+| 文件后缀 | 适用平台 |
+| --- | --- |
+| `macos-arm64.tar.gz` | Apple 芯片 Mac |
+| `macos-x64.tar.gz` | Intel Mac |
+| `linux-x64.tar.gz` | Linux x86-64 |
+| `SHA256SUMS` | 三个安装包的 SHA-256 校验值 |
+
+普通分支推送不触发发布。如果构建失败，先查看失败步骤。若发布中断，重试前检查 Releases 是否已有同名草稿或已发布版本，工作流不会覆盖已有 Release。
+
 ## 从源码安装
 
 使用 Node.js 22.12 或更高版本和 npm，已验证版本为 22.14.0。解压 [GitHub 源码](https://github.com/keyleaf/SiteBridge/archive/refs/heads/main.zip)，在包含 `package.json` 的项目根目录依次执行：

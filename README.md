@@ -4,6 +4,8 @@
 
 适用于 macOS 和 Linux 的 Google Chrome，暂不支持 Windows。AI 客户端需支持本地 MCP 服务。
 
+[下载安装包](https://github.com/keyleaf/SiteBridge/releases) · [手动安装](DEVELOPMENT.md#手动安装)
+
 ## 1. 让 AI 安装
 
 把下面这段话发给能在本机运行命令的 AI（例如 Codex）。如果 AI 无法操作本机，请按[手动安装](DEVELOPMENT.md#手动安装)操作。
