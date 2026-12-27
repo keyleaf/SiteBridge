@@ -33,6 +33,8 @@ const c = inject(Context),
     c.data.value.lockedWorkspaceIds.includes(c.workspaceId.value),
   ),
   locked = computed(() => configLocked.value || !!c.subscription.value),
+  pendingCount = computed(() => c.sites.value.filter(site => !c.hasAccess(site)).length),
+  canEnable = computed(() => c.sites.value.some(site => !site.enabled && c.hasAccess(site))),
   siteOpen = ref(false),
   groupOpen = ref(false),
   formRef = ref(),
@@ -288,6 +290,26 @@ async function dropped(event, item) {
         @click="newSite"
         >＋ {{ t("新建站点") }}</el-button
       >
+      <el-dropdown trigger="click" @command="mode => c.batch.value.open(mode)">
+        <el-button :disabled="!c.workspaceId.value">{{ t("batch.more") }} ▾</el-button>
+        <template #dropdown>
+          <el-dropdown-menu>
+            <el-dropdown-item command="authorize" :disabled="!pendingCount">
+              {{ t("batch.authorize") }} ({{ pendingCount }})
+            </el-dropdown-item>
+            <template v-if="!configLocked">
+              <el-dropdown-item command="enable" :disabled="!canEnable">{{ t("batch.enable") }}</el-dropdown-item>
+              <el-dropdown-item command="disable" :disabled="!c.sites.value.some(s => s.enabled)">{{ t("batch.disable") }}</el-dropdown-item>
+            </template>
+            <template v-if="!locked">
+              <el-dropdown-item command="move" :disabled="!c.sites.value.length || !c.groups.value.length">{{ t("batch.move") }}</el-dropdown-item>
+              <el-dropdown-item divided command="delete" :disabled="!c.sites.value.length">
+                <span style="color: var(--el-color-danger)">{{ t("batch.delete") }}</span>
+              </el-dropdown-item>
+            </template>
+          </el-dropdown-menu>
+        </template>
+      </el-dropdown>
     </div>
   </div>
   <div class="cards">
@@ -409,22 +431,8 @@ async function dropped(event, item) {
         <div class="card-meta">
           <el-tag
             size="small"
-            :type="
-              c.data.value.allowedSitesByWorkspace?.[
-                c.workspaceId.value
-              ]?.includes(item.id)
-                ? 'success'
-                : 'info'
-            "
-            >{{
-              t(
-                c.data.value.allowedSitesByWorkspace?.[
-                  c.workspaceId.value
-                ]?.includes(item.id)
-                  ? "已启用"
-                  : "未授权",
-              )
-            }}</el-tag><el-tag size="small" type="info"
+            :type="c.hasAccess(item) && item.enabled ? 'success' : 'info'"
+          >{{ t(!c.hasAccess(item) ? "未授权" : item.enabled ? "已启用" : "已停用") }}</el-tag><el-tag size="small" type="info"
             >{{ c.configs.value[item.id]?.tools.length || 0 }}
             {{ t("工具") }}</el-tag
           >

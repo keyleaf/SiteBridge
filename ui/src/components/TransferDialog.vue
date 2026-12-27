@@ -376,12 +376,13 @@ async function onFile(event) {
       submit: t("确认导入"),
       importing: true,
       onSubmit: async (payload) => {
-        await c.manage("import_transfer", {
+        const result = await c.manage("import_transfer", {
           data: payload,
           targetWorkspaceId: targetWorkspaceId.value,
         });
         await c.refresh();
         ElMessage.success(t("导入完成"));
+        c.batch.value.offer(result.imported);
       },
     });
   } catch (e) {
@@ -417,11 +418,12 @@ defineExpose({
       submit: t("确认导入"),
       importing: true,
       onSubmit: async (data) => {
-        await c.manage("import_transfer", {
+        const result = await c.manage("import_transfer", {
           data,
           targetWorkspaceId: undefined,
         });
         await c.refresh();
+        c.batch.value.offer(result.imported);
       },
     }),
 });

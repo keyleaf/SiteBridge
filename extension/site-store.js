@@ -377,6 +377,54 @@ function createScopedSiteStore(apiProvider) {
       await write({ sites: state.sites.map(item => scoped.includes(item) ? ordered.shift() : item) });
       return { ok: true };
     }),
+    batchSites: (input, stop) => serial(async () => {
+      const { mode, targets, groupId } = z.object({
+        mode: z.enum(["enable", "disable", "move", "delete"]),
+        groupId: z.string().optional(),
+        targets: z.array(z.object({
+          id: z.string().min(1), name: z.string(), baseUrl: z.string(),
+          groupId: z.string(), enabled: z.boolean(), revision: z.number().int(),
+        }).strict()).min(1),
+      }).strict().parse(input);
+      const state = await load();
+      const byId = new Map(state.sites.map(site => [site.id, site]));
+      const ids = new Set(targets.map(target => target.id));
+      if (ids.size !== targets.length) throw new Error("batch.stale");
+      if (mode === "move" && groupId !== "" && !state.groups.some(g => g.id === groupId))
+        throw new Error("batch.stale");
+      const selected = targets.map(target => {
+        const site = byId.get(target.id);
+        if (!site || site.name !== target.name || site.baseUrl !== target.baseUrl ||
+            (site.groupId || "") !== target.groupId || site.enabled !== target.enabled ||
+            state.configs[site.id].revision !== target.revision) throw new Error("batch.stale");
+        return site;
+      });
+      if (mode === "enable") {
+        const origins = [...new Set(selected.map(site => permissionPattern(site.baseUrl)))];
+        if (!await apiProvider().permissions.contains({ origins })) throw new Error("batch.needAccess");
+      }
+      if (mode === "disable" || mode === "delete") {
+        for (const site of selected) await stop(site);
+      }
+      if (mode === "delete") {
+        const { siteCredentials = {} } = await apiProvider().storage.local.get(["siteCredentials"]);
+        for (const id of ids) {
+          delete state.configs[id];
+          delete siteCredentials[id];
+        }
+        await write({ sites: state.sites.filter(site => !ids.has(site.id)), siteConfigs: state.configs, siteCredentials });
+      } else {
+        for (const site of selected) {
+          if (mode === "move") site.groupId = groupId;
+          else {
+            site.enabled = mode === "enable";
+            site.pendingAuthorization = false;
+          }
+        }
+        await write({ sites: state.sites });
+      }
+      return { count: selected.length };
+    }),
     remove: (siteId, expected) => serial(async () => {
       const state = await load();
       const target = state.sites.find(site => site.id === siteId);
@@ -441,6 +489,7 @@ export function createSiteStore(apiProvider){
     const subscription=subscriptionForWorkspace(raw.subscriptions,id);
     if(subscription){
       const allowed=['load','credentialStatus','fixedToken','enablePending','saveAuth','setDefaultWorkspace'];
+      if(key==='batchSites' && ['enable','disable'].includes(args[0]?.mode)) allowed.push(key);
       if(key==='upsert'){
         const old=raw.siteItems.find(s=>s.workspaceId===id&&s.id===args[0]?.id),input=args[0];
         if(!old||input.name!==old.name||normalizeBaseUrl(input.baseUrl)!==old.baseUrl||(input.groupId??old.parentId)!==old.parentId||args[1]?.guide!==undefined)throw new Error('订阅内容只读，请先复制为本地内容');
@@ -537,7 +586,7 @@ export function createSiteStore(apiProvider){
       const {next,changedAddresses,data:incoming}=mergeTransfer(state,data,targetWorkspaceId);
       const raw=await apiProvider().storage.local.get(null),credentials=structuredClone(raw.siteCredentials||{});
       for(const site of incoming.sites){const wid=targetWorkspaceId??site.workspaceId,old=state.sites.find(s=>s.id===site.id&&s.workspaceId===wid);if(old)await stop(old);if(old?.baseUrl!==site.baseUrl||next.configsByWorkspace[wid][site.id].auth?.source.type!=='fixed')delete (credentials[wid]||{})[site.id];}
-      await apiProvider().storage.local.set({siteItems:next.siteItems,siteConfigs:next.configsByWorkspace,workspaces:next.workspaces,defaultWorkspaceId:next.defaultWorkspaceId,siteCredentials:credentials});return {saved:true};
+      await apiProvider().storage.local.set({siteItems:next.siteItems,siteConfigs:next.configsByWorkspace,workspaces:next.workspaces,defaultWorkspaceId:next.defaultWorkspaceId,siteCredentials:credentials});return {saved:true, imported:incoming.sites.map(s=>({workspaceId:targetWorkspaceId??s.workspaceId,id:s.id}))};
     });
     return (...args)=>run(async()=>{
       const raw=await migrateWorkspaceData(apiProvider());

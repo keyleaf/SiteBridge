@@ -132,6 +132,7 @@ function createScopedToolHandler(recorderProvider = getNetworkRecorder, hostAuth
       if (old && (old.baseUrl !== params.site.baseUrl || !params.site.enabled)) await recorderProvider().stop(old);
       return store.upsert(params.site, { guide: params.guide, revision: params.revision });
     }
+    if (operation === "batch_sites") return store.batchSites(params.batch, site => recorderProvider().stop(site));
     if (operation === "delete_site") { await recorderProvider().stop({ id: siteId,workspaceId:store.workspaceId }); return store.remove(siteId, params.expected); }
     if (operation === "save_tool") return store.saveTool(siteId, revision, params.originalName, params.tool);
     if (operation === "delete_tool") return store.deleteTool(siteId, revision, params.name);
@@ -547,7 +548,7 @@ export function createToolHandler(recorderProvider=getNetworkRecorder,hostAuthor
       if(changed)state=await root.load();
       const current=await root.directory();
       const states=state.workspaces.map(w=>{const sites=state.sites.filter(site=>site.workspaceId===w.id);return {id:w.id,data:{allowedSiteIds:sites.filter(site=>site.enabled&&permissions.get(permissionPattern(site.baseUrl))).map(site=>site.id),fixedTokenConfigured:Object.fromEntries(sites.map(site=>{const saved=current.siteCredentials?.[w.id]?.[site.id];return [site.id,!!(saved?.value&&saved.baseUrl===site.baseUrl)];}))}};});
-      return {...state,allowedSitesByWorkspace:Object.fromEntries(states.map(x=>[x.id,x.data.allowedSiteIds])),fixedTokensByWorkspace:Object.fromEntries(states.map(x=>[x.id,x.data.fixedTokenConfigured])),allowedSiteIds:states.find(x=>x.id===state.defaultWorkspaceId)?.data.allowedSiteIds||[],fixedTokenConfigured:states.find(x=>x.id===state.defaultWorkspaceId)?.data.fixedTokenConfigured||{}};
+      return {...state,grantedOrigins:[...permissions].filter(([,granted])=>granted).map(([origin])=>origin),allowedSitesByWorkspace:Object.fromEntries(states.map(x=>[x.id,x.data.allowedSiteIds])),fixedTokensByWorkspace:Object.fromEntries(states.map(x=>[x.id,x.data.fixedTokenConfigured])),allowedSiteIds:states.find(x=>x.id===state.defaultWorkspaceId)?.data.allowedSiteIds||[],fixedTokenConfigured:states.find(x=>x.id===state.defaultWorkspaceId)?.data.fixedTokenConfigured||{}};
     }
     if(action==='list_sites'||action==='search_sites'){
       const name=action==='list_sites'?'list_authorized_sites':'search_authorized_sites';
@@ -560,6 +561,8 @@ export function createToolHandler(recorderProvider=getNetworkRecorder,hostAuthor
       return {total:matches.length,offset,limit,hasMore:offset+limit<matches.length,sites:matches.slice(offset,offset+limit)};
     }
     const requested=params.workspaceId??params.arguments?.workspaceId??params.site?.workspaceId??params.group?.workspaceId??params.workspace;
+    if(action==="manage" && params.operation==="batch_sites" && !state.workspaces.some(w=>w.id===params.workspaceId))
+      throw new Error("batch.stale");
     const space=requested===undefined?state.workspaces.find(w=>w.id===state.defaultWorkspaceId):state.workspaces.find(w=>w.id===requested)||(action!=='list_sites'&&state.workspaces.find(w=>w.name.toLowerCase()===String(requested).trim().toLowerCase()));
     if(!space){
       if(requested!==undefined)throw new Error('找不到指定的工作空间');

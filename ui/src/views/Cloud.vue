@@ -353,12 +353,13 @@ function checkSubscription(record) {
   });
 }
 async function applySubscription() {
-  await c.cloud("subscriptionApply", { key: subscriptionPlan.value.key });
+  const result = await c.cloud("subscriptionApply", { key: subscriptionPlan.value.key });
   await c.refreshDirectory();
   subscriptionReview.value = false;
   await c.refresh();
   await refresh();
   ElMessage.success(t("订阅已更新"));
+  c.batch.value.offer(result.imported);
 }
 async function cancelSubscription() {
   await c.cloud("subscriptionCancel", {

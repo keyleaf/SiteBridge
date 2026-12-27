@@ -4,8 +4,10 @@ import {
   onMounted,
   onUnmounted,
   provide,
+  ref,
   defineAsyncComponent,
 } from "vue";
+import SiteBatchDialog from "./components/SiteBatchDialog.vue";
 import AppLayout from "./components/AppLayout.vue";
 import { version } from "../../shared/version.js";
 import { isBridgeConnected } from "../../extension/i18n.js";
@@ -38,6 +40,8 @@ const Settings = defineAsyncComponent(() => import("./views/Settings.vue"));
 const Cloud = defineAsyncComponent(() => import("./views/Cloud.vue"));
 
 const c = createContext();
+const batchDialog = ref();
+c.batch = batchDialog;
 provide(Context, c);
 const { route, data, workspaceId, preferences, currentSpace, t, run, go } = c;
 const menu = computed(() => [
@@ -208,6 +212,8 @@ onUnmounted(c.cleanup);
           }}
         </span>
       </template>
-    </AppLayout></el-config-provider
+    </AppLayout>
+    <SiteBatchDialog ref="batchDialog" />
+  </el-config-provider
   >
 </template>

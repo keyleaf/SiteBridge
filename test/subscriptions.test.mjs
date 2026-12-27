@@ -45,3 +45,19 @@ test('backup roundtrip retains subscription identity and readonly ownership with
  const restored=fixture();await restored.store.applyCloudSnapshot(backup,await restored.store.cloudSnapshot(),undefined,async()=>{});assert.equal((await restored.controller.list())[0].id,record.id);await assert.rejects(restored.store.forWorkspace(wid).saveGuide('s',1,'edit'),/只读/);
  const {createToolHandler}=await import('../extension/handlers.js'),previous=globalThis.chrome;globalThis.chrome={permissions:{contains:async()=>true}};t.after(()=>{globalThis.chrome=previous;});const handle=createToolHandler(undefined,undefined,restored.store);const list=await handle('list_sites',{workspaceId:wid});assert.equal(list.workspaceId,wid);assert.equal(list.configurationReadOnly,true);assert.equal(list.sites[0].siteId,'s');const tools=await handle('call_tool',{name:'list_site_tools',arguments:{siteId:'s',workspaceId:wid}});assert.equal(tools.tools.length,2);
 });
+
+test("订阅批量操作只允许本地启停，授权提示指向映射后的工作空间",async()=>{
+  const h=fixture();
+  const preview=await h.controller.handle("subscriptionRead",{gist:"abc"});
+  const plan=await h.controller.handle("subscriptionPlan",{previewKey:preview.key,name:"Team",scope:full});
+  const result=await h.controller.handle("subscriptionApply",{key:plan.key});
+  const [record]=await h.controller.list(), wid=record.spaces.default.workspaceId;
+  assert.deepEqual(result.imported,[{id:"s",workspaceId:wid}]);
+  const scoped=h.store.forWorkspace(wid);
+  const target={id:"s",name:"Service",baseUrl:"https://service.test",groupId:"g",enabled:false,revision:1};
+  const batch=(mode,enabled=false)=>scoped.batchSites({mode,targets:[{...target,enabled}]},async()=>{});
+  for(const mode of ["move","delete"])await assert.rejects(batch(mode),/只读/);
+  await batch("enable");
+  await batch("disable",true);
+  assert.equal((await scoped.load()).sites[0].enabled,false);
+});

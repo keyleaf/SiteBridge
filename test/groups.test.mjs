@@ -249,3 +249,38 @@ test("卡片重命名仅更新站点名称，不改变认证、工具、归属�
   await assert.rejects(h.store.renameSite({siteId:"missing",name:"名称"}),/已删除/);
   assert.equal(h.data.siteItems.filter(item=>item.type==="site")[0].name,"新名称");
 });
+
+test("批量操作校验整批快照并隔离同 ID 站点、凭据与采集", async t => {
+  const h = harness(t);
+  await h.store.load();
+  h.data.workspaces = [{id:"default",name:"Default"},{id:"other",name:"Other"}];
+  const call = (mode, targets, groupId) => h.handler("manage", {
+    workspaceId:"default",operation:"batch_sites",batch:{mode,targets,groupId},
+  });
+  const targets = ["x","y"].map(id=>({id,name:id,baseUrl:"https://"+id+".test",groupId:"",enabled:false,revision:1}));
+  for (const workspaceId of ["default","other"]) {
+    for (const {revision,...site} of targets)
+      await h.store.forWorkspace(workspaceId).upsert({...site,workspaceId,allowWrite:false});
+    h.data.siteCredentials[workspaceId].x={value:"fixture"};
+  }
+  const stale = [targets[0],{...targets[1],revision:2}];
+  await assert.rejects(call("delete",stale),/batch.stale/);
+  await assert.rejects(call("enable",targets),/batch.needAccess/);
+  await assert.rejects(call("move",targets,"unknown"),/batch.stale/);
+  assert.deepEqual(h.stopped,[]);
+  h.grant();
+  const group = await h.store.saveGroup({name:"Parent",workspaceId:"default"});
+  await call("move",targets,group.id);
+  const moved = targets.map(s=>({...s,groupId:group.id}));
+  await call("enable",moved);
+  assert(h.data.siteItems.filter(s=>s.workspaceId==="default"&&s.type==="site").every(s=>s.enabled));
+  assert(h.data.siteItems.filter(s=>s.workspaceId==="other").every(s=>!s.enabled));
+  await call("disable",moved.map(s=>({...s,enabled:true})));
+  assert.deepEqual(h.stopped,["x","y"]);
+  await call("delete",moved);
+  assert.deepEqual(h.data.siteConfigs.default,{});
+  assert.deepEqual(h.data.siteCredentials.default,{});
+  assert.equal(h.data.siteCredentials.other.x.value,"fixture");
+  assert.equal(h.data.siteConfigs.other.x.revision,1);
+  assert(h.data.siteItems.some(item=>item.id===group.id));
+});

@@ -29,7 +29,7 @@ export function createSubscriptions(api,store,{readShare,stop=async()=>{}}){
    }
    if(operation==='subscriptionApply'){
     const plan=plans.get(p.key);if(!plan||Date.now()-plan.createdAt>15*60*1000)throw new Error('订阅预览已过期，请重新检查');
-    await store.applySubscription(plan.record,plan.selected,plan.expected,stop);plans.delete(p.key);return {saved:true};
+    await store.applySubscription(plan.record,plan.selected,plan.expected,stop);plans.delete(p.key);return {saved:true, imported:plan.selected.siteItems.filter(s=>s.type==="site").map(s=>({workspaceId:plan.record.spaces[s.workspaceId].workspaceId,id:s.id}))};
    }
    if(operation==='subscriptionCancel'){
     if(!['keep','delete'].includes(p.mode))throw new Error('请选择取消订阅后的处理方式');

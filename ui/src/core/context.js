@@ -5,6 +5,7 @@ import {
   readPreferences,
   writePreferences,
 } from "../../../extension/preferences.js";
+import { permissionPattern } from "../../../extension/site-config.js";
 import { subscriptionForWorkspace } from "../../../shared/subscriptions.js";
 export const Context = Symbol("SiteBridge");
 const defaultTab = view => view === "site" ? "basic" : "tools";
@@ -57,6 +58,8 @@ export function createContext(api = globalThis.chrome) {
     subscription = computed(() =>
       subscriptionForWorkspace(data.value.subscriptions, workspaceId.value),
     );
+  const granted = computed(() => new Set(data.value.grantedOrigins || []));
+  const hasAccess = site => granted.value.has(permissionPattern(site.baseUrl));
   const extraEnglish = {
     切换到浅色: "Switch to light mode",
     切换到深色: "Switch to dark mode",
@@ -268,7 +271,13 @@ export function createContext(api = globalThis.chrome) {
       void run("deferred-directory-refresh", refresh);
   });
   api?.storage?.onChanged?.addListener(onStorage);
-  const onPermissions = () => void run("permissions", refreshPermissions);
+  const onPermissions = change => {
+    void run("permissions", refreshPermissions);
+    if (change.origins?.length) {
+      dataRevision++;
+      if (!dirty.value) void run("host-access", refresh);
+    }
+  };
   const onBeforeUnload = (event) => {
     if (dirty.value) {
       event.preventDefault();
@@ -301,6 +310,7 @@ export function createContext(api = globalThis.chrome) {
     cloudState,
     permissions,
     currentSpace,
+    hasAccess,
     sites,
     groups,
     configs,

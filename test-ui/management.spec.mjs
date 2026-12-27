@@ -1479,3 +1479,87 @@ test("overview checks the bridge and shows progress, refreshed clients and error
   await expect(page.locator(".el-message--error")).toContainText("本地服务未连接");
   await expect(check).toBeEnabled();
 });
+
+test("batch permissions link hosts, retry and preserve manually disabled sites", async ({page}) => {
+  const {store,api,errors} = await setup(page);
+  const root = store.forWorkspace("default");
+  await root.upsert({id:"another",name:"另一个站点",baseUrl:"https://nacos.test:9000/app",enabled:false,allowWrite:false});
+  const calls = [];
+  let granted = false;
+  api.permissions.contains = async p => p.origins ? granted : false;
+  api.permissions.request = async p => {
+    calls.push(p);
+    granted = calls.length > 1;
+    return granted;
+  };
+  await page.reload();
+  await page.getByRole("button",{name:/更多 ▾/}).click();
+  await page.getByRole("menuitem",{name:/批量授权.*2/}).click();
+  const dialog = page.getByRole("dialog");
+  await expect(dialog.getByText("已选 2 个站点")).toBeVisible();
+  await expect(dialog).not.toContainText("项访问权限");
+  await expect(dialog).not.toContainText("https://nacos.test/*");
+  await expect(dialog.locator("details")).toHaveCount(0);
+  await dialog.getByText("LCRJ",{exact:true}).click();
+  await expect(dialog.getByText("已选 0 个站点")).toBeVisible();
+  await dialog.getByText("另一个站点",{exact:true}).click();
+  await dialog.getByRole("button",{name:"确认授权"}).click();
+  await expect(dialog.getByRole("status")).toContainText("仍未授权 2 个");
+  await dialog.getByRole("button",{name:"重试授权"}).click();
+  await expect(dialog).toBeHidden();
+  expect(calls).toEqual(Array(2).fill({origins:["https://nacos.test/*"]}));
+  await expect(page.getByText("已停用",{exact:true})).toBeVisible();
+  expect(errors).toEqual([]);
+});
+
+test("batch site operations select explicitly and require a second delete confirmation", async ({page}) => {
+  const {data,errors} = await setup(page);
+  const dialog = page.locator(".el-overlay-dialog[aria-label^=批量]:visible");
+  async function select(mode) {
+    await page.getByRole("button",{name:/更多 ▾/}).click();
+    await page.getByRole("menuitem",{name:mode,exact:true}).click();
+    await expect(dialog.getByRole("button",{name:mode})).toBeDisabled();
+    await dialog.getByText("本地 Nacos",{exact:true}).click();
+  }
+  for (const name of ["批量停用","批量启用","批量移动"]) {
+    await select(name);
+    if (name === "批量移动") {
+      await dialog.locator(".destination .el-select__wrapper").click();
+      await page.getByRole("option",{name:"未分组"}).click();
+    }
+    await dialog.getByRole("button",{name}).click();
+    await expect(dialog).toBeHidden();
+    const site = data.siteItems.find(s=>s.id==="s");
+    expect(site.enabled).toBe(name !== "批量停用");
+    if(name==="批量移动") expect(site.parentId).toBe("");
+  }
+  await select("批量删除");
+  await dialog.getByRole("button",{name:"批量删除"}).click();
+  await page.locator(".el-message-box").getByRole("button",{name:"取消"}).click();
+  expect(data.siteConfigs.default.s).toBeTruthy();
+  await dialog.getByRole("button",{name:"批量删除"}).click();
+  await page.getByRole("button",{name:"确认删除"}).click();
+  await expect(dialog).toBeHidden();
+  expect(data.siteConfigs.default.s).toBeUndefined();
+  expect(errors).toEqual([]);
+});
+
+test("batch authorization after importing only offers imported sites and leaves imports on cancel",async ({page})=>{
+  const {api, data, errors} = await setup(page);
+  api.permissions.contains = async () => false;
+  const payload = serializeTransferFile({
+    workspaces:[{id:"source",name:"From"}],groups:[],
+    sites:[{id:"remote",workspaceId:"source",groupId:"",name:"Remote site",baseUrl:"https://remote.test",tools:[],auth:null,guide:""}],
+  });
+  const chooser = page.waitForEvent("filechooser");
+  await page.getByRole("button",{name:"导入",exact:true}).click();
+  await (await chooser).setFiles({name:"sitebridge.export.json",mimeType:"application/json",buffer:Buffer.from(JSON.stringify(payload))});
+  await page.getByRole("button",{name:"确认导入"}).click();
+  await page.getByRole("button",{name:"立即授权"}).click();
+  const dialog = page.getByRole("dialog",{name:"批量授权"});
+  await expect(dialog.getByText("Remote site",{exact:true})).toBeVisible();
+  await expect(dialog.getByText("本地 Nacos")).toHaveCount(0);
+  await dialog.getByRole("button",{name:"取消"}).click();
+  expect(data.siteItems.find(s=>s.id==="remote").pendingAuthorization).toBe(true);
+  expect(errors).toEqual([]);
+});
