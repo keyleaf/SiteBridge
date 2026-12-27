@@ -84,7 +84,7 @@ jobs:
           Copy-Item -Path dist/extension,dist/runtime,dist/node.exe,dist/install.mjs,dist/install.cmd,dist/release.json -Destination $stage -Recurse
           $archive = "dist/assets/$name.zip"
           Compress-Archive -Path $stage -DestinationPath $archive
-          Expand-Archive -Path $archive -DestinationPath $test
+          [System.IO.Compression.ZipFile]::ExtractToDirectory((Resolve-Path -LiteralPath $archive).ProviderPath, $test)
           & "$test\$name\install.cmd" --no-pause
           if ($LASTEXITCODE -ne 0) { throw "Installer failed" }
           $key = 'HKCU:\Software\Google\Chrome\NativeMessagingHosts\com.chrome_mcp_bridge.host'
@@ -93,7 +93,7 @@ jobs:
           if ($hostPath -ne "$HOME\.site-bridge\bin\native-host.cmd" -or !(Test-Path -LiteralPath $hostPath)) {
             throw "Chrome registration failed"
           }
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v6
         with:
           name: package-${{ matrix.target }}
           path: dist/assets/SiteBridge-${{ env.RELEASE_TAG }}-${{ matrix.target }}.*
@@ -109,7 +109,7 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/download-artifact@v5
+      - uses: actions/download-artifact@v7
         with:
           pattern: package-*
           merge-multiple: true
