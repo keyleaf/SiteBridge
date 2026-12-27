@@ -15,7 +15,7 @@ update_site 按 siteId 和 changes 修改站点名称、地址、分组或启停
 delete_site 按 ID、名称和地址核对后删除插件内站点配置，同时停止捕获，不删除远端业务数据，也不撤销同源共用权限。仅在用户明确要求删除时使用。
 
 search_bookmarks 搜索浏览器书签，可据此调用 create_site 创建站点；书签权限在设置中单独开启。
-bridge_status 检查扩展连接；list_authorized_sites 列出你已启用且获得访问授权的网站；get_site_guide 按 siteId 读取对应网站的说明。
+bridge_status 检查扩展连接及扩展、MCP 服务、Node.js 版本；list_authorized_sites 列出你已启用且获得访问授权的网站；get_site_guide 按 siteId 读取对应网站的说明。
 
 open_site 按 siteId 打开或复用站点页面。仅返回打开／加载及访问授权状态，不代表业务已登录，不自动授权或启用站点。缺少标签页时可使用此入口，需要用户操作时清晰提示后结束，不循环等待。
 

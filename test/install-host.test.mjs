@@ -84,14 +84,14 @@ test("分发包安装后无需源码、原分发目录、node_modules 或 nvm，
   const runtimeDir=path.join(root,'disconnected');
   const native=spawn(result.nativeLauncher,[],{cwd:root,env:{HOME:home,PATH:'',CHROME_MCP_BRIDGE_DIR:runtimeDir},stdio:['pipe','pipe','pipe']});
   let nativeError='';native.stderr.on('data',chunk=>{nativeError+=chunk;});t.after(()=>native.kill());
-  const decode=frameDecoder(message=>native.stdin.write(encodeFrame({id:message.id,result:message.action==='list_tools'?{managementTools,tools:explorationTools}:{connected:true}})));
+  const decode=frameDecoder(message=>native.stdin.write(encodeFrame({id:message.id,result:message.action==='list_tools'?{managementTools,tools:explorationTools}:{connected:true,version:"0.0.1",workspaceId:"fixture"}})));
   native.stdout.on('data',decode);
   let ready=false;
   for(let i=0;i<80;i++){try{await fs.access(path.join(runtimeDir,'bridge.sock'));ready=true;break;}catch{await pause(25);}}
   assert(ready,nativeError);
   assert((await client.listTools()).tools.some(tool=>tool.name==='get_site_tool'));
   const status=await client.callTool({name:'bridge_status',arguments:{}});
-  assert.equal(JSON.parse(status.content[0].text).connected,true);
+  assert.deepEqual(JSON.parse(status.content[0].text), {connected:true,version:"0.0.1",workspaceId:"fixture",mcpVersion:client.getServerVersion().version,nodeVersion:process.version});
   assert(!(await fs.readFile(path.join(home,'.site-bridge/config/mcp-config.json'),'utf8')).includes(payload));
 });
 
@@ -166,14 +166,14 @@ test("Windows x64 安装保留路径、注册失败回滚、MCP 和 Native Host 
     host.stdout.on("data",frameDecoder(message => {
       assert(!Object.hasOwn(message,"pipeKey"));
       if(message.action==="client_presence") { ready=true; return; }
-      const result = message.action==="list_tools" ? {managementTools,tools:explorationTools} : {connected:true};
+      const result = message.action==="list_tools" ? {managementTools,tools:explorationTools} : {connected:true,version:"0.0.1",workspaceId:"fixture"};
       host.stdin.write(encodeFrame({id:message.id,result}));
     }));
     for(let i=0; i<100 && !ready && host.exitCode===null; i++) await pause(50);
     assert(ready,"Native Host 未发出就绪消息");
     await client.connect(new StdioClientTransport({command,args,env}));
     const status = await client.callTool({name:"bridge_status",arguments:{}});
-    assert.equal(JSON.parse(status.content[0].text).connected,true);
+    assert.deepEqual(JSON.parse(status.content[0].text), {connected:true,version:"0.0.1",workspaceId:"fixture",mcpVersion:client.getServerVersion().version,nodeVersion:process.version});
   } finally {
     await client.close();
     host.stdin.end();

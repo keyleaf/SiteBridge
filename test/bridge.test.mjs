@@ -164,7 +164,11 @@ test("MCP 客户端到 Native Host、扩展处理器及本地 Nacos 接口闭环
   async function call(name, args = {}) {
     return client.callTool({ name, arguments: args });
   }
-  assert.equal(JSON.parse((await call("bridge_status")).content[0].text).connected, true);
+  const status = JSON.parse((await call("bridge_status")).content[0].text);
+  assert.equal(status.connected, true);
+  assert.equal(status.version, (await import("../shared/version.js")).version);
+  assert.equal(status.mcpVersion, client.getServerVersion().version);
+  assert.equal(status.nodeVersion, process.version);
   assert.equal(JSON.parse((await call("list_authorized_sites")).content[0].text).sites.length, 1);
   assert.equal(callers[0].name, "integration-test");
   assert.equal(callers[0].version, "1.0.0");

@@ -46,6 +46,9 @@ server.setRequestHandler(CallToolRequestSchema, async request => {
       const params = z.fromJSONSchema(fixed.inputSchema).parse(args);
       const actions = { site_overview: "site_overview", query_call_logs:"query_call_logs", search_bookmarks:"search_bookmarks", bridge_status: "status", list_authorized_sites: "list_sites", search_authorized_sites: "search_sites", list_site_groups:"list_groups", get_site_guide: "get_site_guide", create_site: "create_site", delete_site: "delete_site", update_site:"update_site", open_site: "open_site" };
       result = await callBrowser(actions[name], params, caller());
+      if (name === "bridge_status") {
+        result = { ...result, mcpVersion: version, nodeVersion: process.version };
+      }
     } else {
       // 业务工具由扩展中的当前站点配置校验和执行，MCP 主体不保存业务接口。
       result = await callBrowser("call_tool", { name, arguments: args }, caller());

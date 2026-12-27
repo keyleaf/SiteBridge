@@ -108,6 +108,8 @@ codex mcp list
 
 连接完成后，调用 `bridge_status`，确认返回 `connected: true`，然后[添加站点](README.md#3-交给-ai-使用)。
 
+`version` 是 Chrome 扩展版本，`mcpVersion` 是当前 MCP 服务版本，`nodeVersion` 是运行该 MCP 进程的 Node.js 版本（如 `v24.24.0`）。更新后若扩展与 MCP 版本不同，或旧会话缺少新增字段，请重连 MCP 后再检查。
+
 ## 更新
 
 **不要先卸载扩展**，移除扩展会清除本地站点配置。
