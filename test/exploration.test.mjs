@@ -116,13 +116,22 @@ test("捕获停止、签名样本与权限撤销均阻止错误复用", async ()
   assert.equal(bodyShape({ raw: [{ bytes: new Uint8Array(70000).buffer }] }).kind, "unavailable");
 });
 
-test("通用站点可捕获并实际请求接口，支持修改请求，响应和重定向有边界", async t => {
+test("通用站点可捕获并实际请求接口，支持修改请求、跨源重定向与响应大小限制", async t => {
   const hits = [];
+  const target = http.createServer(async (req,res) => {
+    let body = "";
+    for await (const part of req) body += part;
+    hits.push({path:req.url,method:req.method,body});
+    res.end("redirected");
+  });
+  target.listen(0, "127.0.0.1");
+  await once(target, "listening");
+  t.after(() => target.close());
   const fixture = http.createServer(async (req, res) => {
     let body = "";
     for await (const part of req) body += part;
     hits.push({ path: req.url, method: req.method, body, authorization: req.headers.authorization });
-    if (req.url === "/app/redirect") return res.writeHead(302, { Location: "/outside" }).end();
+    if (req.url === "/app/redirect") return res.writeHead(307, { Location: "http://127.0.0.1:"+target.address().port+"/outside" }).end();
     if (req.url === "/app/large") return res.end("x".repeat(2 * 1024 * 1024));
     if (req.url === "/app/too-large") return res.end("x".repeat(4 * 1024 * 1024 + 1));
     if (req.headers.authorization !== "Bearer fixture-token") return res.writeHead(401).end();
@@ -199,8 +208,14 @@ test("通用站点可捕获并实际请求接口，支持修改请求，响应�
 
   await handler("manage",{operation:"save_auth",siteId:site.id,revision:(await handler("manage",{operation:"workspace"})).configs[site.id].revision,auth:null});
   expectedTab = 12; // 清除捕获认证后使用当前活动页签。
-  await assert.rejects(call("site_request", { path: "/redirect" }), /重定向/);
-  assert(!hits.some(hit => hit.path === "/outside"));
+  for (const method of ["POST","PUT","PATCH","DELETE"]) {
+    const body = JSON.stringify({method});
+    assert.equal((await call("site_request", {path:"/redirect",method,body})).body,"redirected");
+    assert.deepEqual(hits.at(-1),{path:"/outside",method,body});
+  }
+  assert.equal((await call("site_request", {path:"/redirect"})).body, "redirected");
+  assert.equal((await call("site_request", {path:"/redirect",method:"HEAD"})).status, 200);
+  assert.deepEqual(hits.filter(hit=>hit.path==="/outside").map(hit=>hit.method),["POST","PUT","PATCH","DELETE","GET","HEAD"]);
   assert.equal((await call("site_request", { path: "/large" })).body.length, 2 * 1024 * 1024);
   await assert.rejects(call("site_request", { path: "/too-large" }), /4MiB/);
   await call("stop_network_capture");

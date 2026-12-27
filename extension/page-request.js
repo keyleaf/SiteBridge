@@ -23,13 +23,14 @@ export async function requestInPage(input) {
     if (value !== undefined) endpoint.searchParams.set(key, String(value));
   }
   for (const [key, value] of Object.entries(input.authQuery || {})) endpoint.searchParams.set(key, value);
+  const redirectPolicy = "follow";
   const startedAt=Date.now();
   let stage="fetch",responseStatus;
   const failureDiagnostics=error=>{
     const secrets=[...Object.values(input.authQuery||{}),...Object.values(input.authHeaders||{})].filter(value=>typeof value==="string"&&value);
     const clean=value=>secrets.reduce((text,secret)=>text.split(secret).join("[Token]"),String(value||""));
     const cause=error?.cause;
-    return {executionContext:input.executionContext||"page",credentials:input.executionContext==="background"?"include":"same-origin",redirectPolicy:"error",stage,elapsedMs:Date.now()-startedAt,
+    return {executionContext:input.executionContext||"page",credentials:input.executionContext==="background"?"include":"same-origin",redirectPolicy,stage,elapsedMs:Date.now()-startedAt,
       request:{method:request.method,url:endpoint.origin+endpoint.pathname,queryParameters:[...new Set(endpoint.searchParams.keys())]},
       ...(responseStatus===undefined?{}:{httpStatus:responseStatus}),
       exception:{name:clean(error?.name),message:clean(error?.message),...(cause?{cause:{name:clean(cause.name),code:clean(cause.code),message:clean(cause.message)}}:{})}};
@@ -55,7 +56,7 @@ export async function requestInPage(input) {
       } else body = String(value ?? "");
     }
     const response = await fetch(endpoint.href, {
-      method: request.method, body, headers, credentials: input.executionContext === "background" ? "include" : "same-origin", redirect: "error", signal: AbortSignal.timeout(12000),
+      method: request.method, body, headers, credentials: input.executionContext === "background" ? "include" : "same-origin", redirect: redirectPolicy, signal: AbortSignal.timeout(12000),
     });
     stage="response_body";responseStatus=response.status;
     if (response.status === 401 || response.status === 403) return {errorCode:response.status===401?"HTTP_UNAUTHORIZED":"HTTP_FORBIDDEN",phase:"http",httpStatus:response.status,error:"接口返回 HTTP "+response.status+"，请核对认证配置与账号权限，尚不能确定登录是否失效"};

@@ -7,13 +7,14 @@ export async function requestOnPage(input) {
   const method = input.method;
   if (!["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE"].includes(method)) return { error: "不支持的请求方法" };
   for (const [key, value] of Object.entries(input.authQuery || {})) endpoint.searchParams.set(key, value);
+  const redirectPolicy = "follow";
   const startedAt=Date.now();
   let stage="fetch",responseStatus;
   const failureDiagnostics=error=>{
     const secrets=[...Object.values(input.authQuery||{}),...Object.values(input.authHeaders||{})].filter(value=>typeof value==="string"&&value);
     const clean=value=>secrets.reduce((text,secret)=>text.split(secret).join("[Token]"),String(value||""));
     const cause=error?.cause;
-    return {executionContext:input.executionContext||"page",credentials:input.executionContext==="background"?"include":"same-origin",redirectPolicy:"error",stage,elapsedMs:Date.now()-startedAt,
+    return {executionContext:input.executionContext||"page",credentials:input.executionContext==="background"?"include":"same-origin",redirectPolicy,stage,elapsedMs:Date.now()-startedAt,
       request:{method:method,url:endpoint.origin+endpoint.pathname,queryParameters:[...new Set(endpoint.searchParams.keys())]},
       ...(responseStatus===undefined?{}:{httpStatus:responseStatus}),
       exception:{name:clean(error?.name),message:clean(error?.message),...(cause?{cause:{name:clean(cause.name),code:clean(cause.code),message:clean(cause.message)}}:{})}};
@@ -21,7 +22,7 @@ export async function requestOnPage(input) {
   try {
     const response = await fetch(endpoint.href, {
       method, headers: { ...input.authHeaders, ...(input.body !== undefined ? { "Content-Type": input.contentType } : {}) },
-      body: input.body, credentials: input.executionContext === "background" ? "include" : "same-origin", redirect: "error", signal: AbortSignal.timeout(input.timeoutMs || 12000),
+      body: input.body, credentials: input.executionContext === "background" ? "include" : "same-origin", redirect: redirectPolicy, signal: AbortSignal.timeout(input.timeoutMs || 12000),
     });
     stage="response_body";responseStatus=response.status;
     if (!input.deferHttpErrors && [401, 403].includes(response.status)) return {errorCode:response.status===401?"HTTP_UNAUTHORIZED":"HTTP_FORBIDDEN",phase:"http",httpStatus:response.status,error:"接口返回 HTTP "+response.status+"，请核对认证规则、身份及账号权限；不能仅凭此结果断定登录已失效"};

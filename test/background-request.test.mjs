@@ -7,7 +7,7 @@ import {createToolHandler} from '../extension/handlers.js';
 
 test('所有认证类型经页签请求，缺少页签自动后台打开，不失败切换重试',async t=>{
   const hits=[];const server=http.createServer((req,res)=>{
-    hits.push({url:req.url,method:req.method,token:req.headers.authorization});
+    hits.push({url:req.url,method:req.method,token:req.headers.authorization,custom:req.headers['x-token']});
     if(req.url==='/app/redirect'){res.writeHead(302,{Location:'/app/echo'});return res.end();}
     if(req.url==='/app/denied'){res.writeHead(403);return res.end('denied');}
     res.setHeader('Content-Type','application/json');res.end(JSON.stringify({ok:true}));
@@ -30,9 +30,20 @@ test('所有认证类型经页签请求，缺少页签自动后台打开，不�
   const tool={name:'echo',description:'echo',inputSchema:{type:'object',properties:{},required:[],additionalProperties:false},request:{method:'GET',path:'/echo'},response:{format:'json'},enabled:true};
   await handler('manage',{operation:'save_tool',siteId:'s',revision:revision(),tool});
   assert.equal((await handler('call_tool',{name:'call_site_tool',arguments:{siteId:'s',name:'echo'}})).data.ok,true);assert.equal(created,1);
+  const redirectTool = {...tool,name:'redirect_test',request:{...tool.request,path:'/redirect'}};
+  await handler('manage',{operation:'save_tool',siteId:'s',revision:revision(),tool:redirectTool});
+  const invoke = ()=>handler('call_tool',{name:'call_site_tool',arguments:{siteId:'s',name:'redirect_test'}});
+  await save({...fixed,target:{type:'header',name:'X-Token'}},'fixture');
+  const start=hits.length;
+  assert.equal((await call('/redirect')).status,200);
+  assert.equal((await invoke()).data.ok,true);
+  assert.deepEqual(hits.slice(start).map(h=>h.custom),Array(4).fill('fixture'));
+  await save(null);
+  assert.equal((await invoke()).data.ok,true);
   const before=hits.length;
-  await assert.rejects(call('/redirect',{method:'POST',body:'{}'}));assert.equal(hits.length,before+1);assert.ok(injections>0);
-  await assert.rejects(call('/denied'),/认证|登录|权限|无权/);assert.equal(hits.length,before+2);assert.ok(injections>0);
+  assert.equal((await call('/redirect',{method:'POST',body:'{}'})).status,200);
+  assert.deepEqual(hits.slice(before).map(h=>h.method),['POST','GET']);
+  await assert.rejects(call('/denied'),/认证|登录|权限|无权/);assert.equal(hits.length,before+3);assert.ok(injections>0);
   hasTab=true;
   await save({kind:'token',source:{type:'storage',area:'localStorage',key:'token',valueType:'json',field:'accessToken'},target:{type:'header',name:'Authorization',prefix:'Bearer '}});
   assert.equal((await call()).status,200);assert.equal(hits.at(-1).token,'Bearer dynamic');assert.ok(injections>=2);
@@ -46,6 +57,6 @@ test('后台请求允许浏览器携带 Cookie，页面请求仍用同源 Cookie
   let options;
   const common={baseUrl:'https://site.test/app',endpoint:'https://site.test/app/echo',method:'GET',executionContext:'background'};
   const result=await vm.runInNewContext('('+requestOnPage.toString()+')(input)',{input:common,URL,TextEncoder,TextDecoder,AbortSignal,fetch:async(url,opts)=>{options=opts;return new Response('{}');}});
-  assert.equal(result.result.status,200);assert.equal(options.credentials,'include');assert.equal(options.redirect,'error');
+  assert.equal(result.result.status,200);assert.equal(options.credentials,'include');assert.equal(options.redirect,'follow');
   const escaped=await vm.runInNewContext('('+requestOnPage.toString()+')(input)',{input:{...common,endpoint:'https://other.test/app/echo'},URL});assert.match(escaped.error,/越出/);
 });
