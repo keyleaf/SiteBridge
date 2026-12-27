@@ -55,6 +55,9 @@ test("分发包安装后无需源码、原分发目录、node_modules 或 nvm，
   await fs.writeFile(path.join(payload,'release.json'),JSON.stringify({...metadata,arch:'wrong-architecture'}));
   await assert.rejects(installHost({releaseRoot:payload,home}),/架构/);assert.deepEqual(await fs.readFile(path.join(installed,'bin/node')),before);
   await fs.writeFile(path.join(payload,'release.json'),JSON.stringify(metadata));
+  await fs.writeFile(path.join(payload,'node'),'#!/bin/sh\necho v22.14.0\n');
+  await assert.rejects(installHost({releaseRoot:payload,home}),/需要 24/);
+  assert.deepEqual(await fs.readFile(path.join(installed,'bin/node')),before);
   await fs.writeFile(path.join(payload,'node'),'#!/bin/sh\nexit 1\n');
   await assert.rejects(installHost({releaseRoot:payload,home}));assert.deepEqual(await fs.readFile(path.join(installed,'bin/node')),before);
   await fs.copyFile(process.execPath,path.join(payload,'node'));

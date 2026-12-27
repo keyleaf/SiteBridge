@@ -43,7 +43,9 @@ Windows x64 的在线更新和发布试装均调用 .NET 的双参数 `ZipFile.E
 
 ## 从源码安装
 
-Windows 请使用 x64 版 Node.js 和命令提示符。使用 Node.js 22.12 或更高版本和 npm，已验证版本为 22.14.0。解压 [GitHub 源码](https://github.com/keyleaf/SiteBridge/archive/refs/heads/main.zip)，在包含 `package.json` 的项目根目录依次执行：
+源码构建需要 Node.js 24 或更高版本和 npm。GitHub Actions 使用 24.x，本机已验证 24.22.2。构建会将当前 Node 可执行文件复制到分发包中。Windows 请使用 x64 版 Node.js 和命令提示符。
+
+使用 nvm 时，可先运行 `nvm use 24` 切换当前终端的版本。解压 [GitHub 源码](https://github.com/keyleaf/SiteBridge/archive/refs/heads/main.zip)，在包含 `package.json` 的项目根目录依次执行：
 
 ```bash
 node --version

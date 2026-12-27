@@ -2,6 +2,11 @@ import { build } from "esbuild";
 import fs from "node:fs/promises";
 import {build as buildUI} from "vite";
 
+// The package bundles the Node executable running this build.
+if (Number(process.versions.node.split(".")[0]) < 24) {
+  throw new Error("构建 SiteBridge 需要 Node.js 24 或更高版本");
+}
+
 await fs.rm("dist/extension",{recursive:true,force:true});
 await fs.mkdir("dist/extension", { recursive: true });
 for (const file of ["manifest.json", "script-host.html", "script-sandbox.html"]) {
@@ -20,12 +25,12 @@ console.log("扩展构建到 dist/extension");
 
 // 运行时依赖全部打包；分发及安装后无需源码目录、node_modules 或 nvm。
 await fs.rm("dist/runtime",{recursive:true,force:true});
-await build({outExtension:{".js":".mjs"},entryPoints:["src/mcp.mjs","src/native-host.mjs"],outdir:"dist/runtime",bundle:true,format:"esm",platform:"node",target:"node22",banner:{js:'import { createRequire as __bridgeCreateRequire } from "node:module"; const require = __bridgeCreateRequire(import.meta.url);'}});
+await build({outExtension:{".js":".mjs"},entryPoints:["src/mcp.mjs","src/native-host.mjs"],outdir:"dist/runtime",bundle:true,format:"esm",platform:"node",target:"node24",banner:{js:'import { createRequire as __bridgeCreateRequire } from "node:module"; const require = __bridgeCreateRequire(import.meta.url);'}});
 const windows = process.platform === "win32";
 if (windows && process.arch !== "x64") throw new Error("Windows 分发包需要 x64 Node.js");
 const executable = windows ? "dist/node.exe" : "dist/node";
 await fs.copyFile(process.execPath, executable, fs.constants.COPYFILE_FICLONE);
-await build({entryPoints:["scripts/install-host.mjs"],outfile:"dist/install.mjs",bundle:true,format:"esm",platform:"node",target:"node22"});
+await build({entryPoints:["scripts/install-host.mjs"],outfile:"dist/install.mjs",bundle:true,format:"esm",platform:"node",target:"node24"});
 if (windows) {
   await fs.writeFile("dist/install.cmd", [
     "@echo off", "setlocal DisableDelayedExpansion", "chcp 65001 >nul",

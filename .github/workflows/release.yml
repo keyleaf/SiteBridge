@@ -36,7 +36,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@v5
         with:
-          node-version: '22.x'
+          node-version: '24.x'
           package-manager-cache: false
       - name: Check tag and runner
         shell: bash

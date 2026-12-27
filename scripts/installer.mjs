@@ -87,7 +87,7 @@ export async function installHost({releaseRoot,home=os.homedir(),register=regist
       if(!windows) await fs.chmod(path.join(staging,"bin",node),0o700);
       const {stdout}=await run(path.join(staging,"bin",node),["--version"]);
       const [major,minor]=stdout.trim().slice(1).split(".").map(Number);
-      if(!Number.isInteger(major)||!Number.isInteger(minor)||major<22||(major===22&&minor<12)) throw new Error("分发包 Node 版本需要 22.12 或更高");
+      if(!Number.isInteger(major)||!Number.isInteger(minor)||major<24) throw new Error("分发包 Node 版本需要 24 或更高");
       if (update && stdout.trim() !== metadata.nodeVersion) throw Error("update.invalid");
     }
     for(const entry of ["mcp.mjs","native-host.mjs"]) await fs.access(path.join(staging,"runtime",entry));
