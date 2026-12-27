@@ -30,9 +30,10 @@ async function dismissReconnect() {
 function confirmUpdate() {
   const { version, digest } = release.value;
   return c.run("confirm-update", async () => {
+    const { os } = await c.api.runtime.getPlatformInfo();
     await c.confirm(
       [
-        t("update.confirm", { version }),
+        t(os === "win" ? "update.confirmWindows" : "update.confirm", { version }),
         c.dirty.value && t("放弃尚未保存的修改？"),
       ]
         .filter(Boolean)
@@ -118,14 +119,6 @@ function update(operation, expected) {
       :closable="false"
     />
     <el-alert
-      v-if="release.manual"
-      :title="t('update.manual')"
-      type="warning"
-      :closable="false"
-    >
-      <code style="overflow-wrap: anywhere">{{ release.manual }}</code>
-    </el-alert>
-    <el-alert
       v-if="release.reconnect"
       :title="t('update.reconnect')"
       type="success"
@@ -136,7 +129,7 @@ function update(operation, expected) {
         t("关闭")
       }}</el-button>
       <el-button
-        v-if="release.available && !release.manual"
+        v-if="release.available"
         type="primary"
         :disabled="updating"
         :loading="c.busy.has('install')"

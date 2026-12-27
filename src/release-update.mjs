@@ -1,3 +1,4 @@
+import { startWindowsUpdate } from "./windows-update.mjs";
 import fs from "node:fs/promises";
 import path from "node:path";
 import { createHash } from "node:crypto";
@@ -89,7 +90,7 @@ async function extract(file, dir) {
 
 export function createReleaseUpdater(dir, request = fetch) {
   let busy = false;
-  return async function update(operation, expected) {
+  return async function update(operation, expected, id) {
     if (busy) throw Error("update.busy");
     busy = true;
     let temp;
@@ -163,13 +164,11 @@ export function createReleaseUpdater(dir, request = fetch) {
         !/^v\d+\.\d+\.\d+$/.test(metadata.nodeVersion)
       )
         throw Error("update.invalid");
+      if (path.basename(dir) !== ".site-bridge") throw Error("update.invalid");
       if (windows && metadata.nodeVersion !== process.version) {
-        await fs.access(path.join(releaseRoot, "install.cmd"));
-        const pending = await fs.mkdtemp(
-          path.join(dir, "pending-v" + version + "-"),
-        );
-        await fs.rename(releaseRoot, path.join(pending, folder));
-        return { manual: path.join(pending, folder, "install.cmd") };
+        await startWindowsUpdate(dir, releaseRoot, version, metadata.nodeVersion, id);
+        temp = undefined; // The independent updater owns cleanup and the final reply.
+        return { handedOff: true };
       }
       const mcp = "runtime/mcp.mjs";
       const reconnect =
@@ -177,7 +176,6 @@ export function createReleaseUpdater(dir, request = fetch) {
         !(await fs.readFile(path.join(dir, mcp))).equals(
           await fs.readFile(path.join(releaseRoot, mcp)),
         );
-      if (path.basename(dir) !== ".site-bridge") throw Error("update.invalid");
       await installHost({ releaseRoot, home: path.dirname(dir), update: true });
       return { installed: version, reconnect };
     } finally {

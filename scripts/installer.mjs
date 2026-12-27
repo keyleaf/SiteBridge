@@ -46,7 +46,7 @@ async function identical(a,b) {
   return await digest(a) === await digest(b);
 }
 
-export async function installHost({releaseRoot,home=os.homedir(),register=registerChrome,update=false}={}) {
+export async function installHost({releaseRoot,home=os.homedir(),register=registerChrome,update=false,replaceNode=false}={}) {
   if(windows && process.arch!=="x64") throw new Error("Windows 仅支持 x64");
   const chromeDir=chromeHostDirectory(home);
   const metadata=JSON.parse(await fs.readFile(path.join(releaseRoot,"release.json"),"utf8"));
@@ -79,7 +79,7 @@ export async function installHost({releaseRoot,home=os.homedir(),register=regist
     }
     // Validate the complete payload before replacing any installed file.
     for(const name of ["runtime","extension"]) await fs.cp(path.join(releaseRoot,name),path.join(staging,name),{recursive:true});
-    if (windows && update && metadata.nodeVersion === process.version) {
+    if (windows && update && !replaceNode && metadata.nodeVersion === process.version) {
       // Keep the running executable in place. Windows locks it while the host is active.
       entries.splice(entries.indexOf("bin/"+node),1);
     } else {

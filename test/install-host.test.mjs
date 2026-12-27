@@ -180,3 +180,51 @@ test("Windows x64 安装保留路径、注册失败回滚、MCP 和 Native Host 
     await closed;
   }
 });
+
+test("Windows 独立更新程序释放旧 MCP、保护无关脚本并向原通道返回结果",
+  {skip:process.platform!=="win32",timeout:90000},async t=>{
+  const home=await fs.mkdtemp(path.join(os.tmpdir(),"SiteBridge 更新 "));
+  const releaseRoot=path.resolve("dist");
+  const {installDir:dir}=await installHost({home,releaseRoot,register:async()=>{}});
+  const exe=path.join(dir,"bin/node.exe");
+  const entry=path.join(dir,"runtime/mcp.mjs");
+  const unrelated=path.join(home,"other.mjs");
+  const fixture='console.log("ready"); setInterval(()=>{},1000);';
+  await fs.writeFile(entry,fixture);
+  await fs.writeFile(unrelated,fixture);
+  const {once}=await import("node:events");
+  const {pathToFileURL}=await import("node:url");
+  const module=pathToFileURL(path.resolve("src/windows-update.mjs")).href;
+  const version=JSON.parse(await fs.readFile("dist/extension/manifest.json","utf8")).version;
+  t.after(()=>fs.rm(home,{recursive:true,force:true,maxRetries:5}));
+  async function attempt(script) {
+    const temp=await fs.mkdtemp(path.join(dir,".update-"));
+    const root=path.join(temp,"package");
+    await fs.cp(releaseRoot,root,{recursive:true});
+    const owner=spawn(exe,[script],{windowsHide:true});
+    try {
+      await once(owner.stdout,"data");
+      const code='import {startWindowsUpdate} from '+JSON.stringify(module)+
+        ';await startWindowsUpdate(...process.argv.slice(1));';
+      const parent=spawn(process.execPath,["--input-type=module","-e",code,dir,root,version,process.version,"test"],
+        {stdio:["ignore","pipe","inherit"],windowsHide:true});
+      const replies=[];
+      parent.stdout.on("data",frameDecoder(msg=>replies.push(msg)));
+      assert.equal((await once(parent,"close"))[0],0);
+      assert.equal(replies.length,1);
+      assert.equal(replies[0].id,"test");
+      await assert.rejects(fs.access(temp),{code:"ENOENT"});
+      return {reply:replies[0],alive:owner.exitCode===null && owner.signalCode===null};
+    } finally {
+      if(owner.exitCode===null && owner.signalCode===null) {owner.kill();await once(owner,"exit");}
+    }
+  }
+  const refused=await attempt(unrelated);
+  assert.equal(refused.alive,true);
+  assert.equal(refused.reply.error,"update.failed");
+  assert.equal(await fs.readFile(entry,"utf8"),fixture);
+  const updated=await attempt(entry);
+  assert.equal(updated.alive,false);
+  assert.deepEqual(updated.reply.result,{installed:version,reconnect:true});
+  assert.deepEqual(await fs.readFile(entry),await fs.readFile("dist/runtime/mcp.mjs"));
+});

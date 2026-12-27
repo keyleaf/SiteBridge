@@ -33,8 +33,6 @@ export function releaseUpdates(api, request, now = Date.now) {
             "update.network",
           );
           status = { current, checkedAt, ...result, reconnect: !!last.reconnect };
-          if (last.digest && last.digest === result.digest)
-            status.manual = last.manual;
         } catch (error) {
           status = { ...last, current, checkedAt, error: error.message };
         }
@@ -66,11 +64,7 @@ export function releaseUpdates(api, request, now = Date.now) {
         480000,
         "update.failed",
       );
-      if (result.manual) {
-        await storage.set({
-          releaseStatus: { ...last, manual: result.manual },
-        });
-      } else if (result.installed === last.version) {
+      if (result.installed === last.version) {
         await storage.set({
           releaseStatus: {
             current: result.installed,

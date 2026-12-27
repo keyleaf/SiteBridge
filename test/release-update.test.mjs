@@ -153,7 +153,6 @@ test("实际解包和差量安装，拒绝包替换和校验失败，保留配�
   await save("runtime/native-host.mjs", "host");
   if (windows) {
     await fs.copyFile(process.execPath, path.join(root, exe));
-    await save("install.cmd", "manual");
   } else
     await fs.writeFile(
       path.join(root, exe),
@@ -203,11 +202,9 @@ test("实际解包和差量安装，拒绝包替换和校验失败，保留配�
   if (windows) {
     await save("release.json", { ...details, nodeVersion: "v99.0.0" });
     await pack();
-    const manual = await update("install", await update("check"));
-    assert.equal(
-      await fs.readFile(manual.manual, "utf8"),
-      JSON.stringify("manual"),
-    );
+    const invalid = await update("check");
+    await assert.rejects(update("install", invalid), /update.invalid/);
+    assert.equal((await update("check")).available, true);
     await save("release.json", details);
     downloads = 0;
   }

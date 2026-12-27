@@ -33,8 +33,11 @@ const decodeChrome = frameDecoder(response => {
   // Only Native Messaging accepts updates. No socket/MCP action forwards them.
   if (response.action === "release_update") {
     const send = payload => process.stdout.write(encodeFrame({action:"release_result",id:response.id,...payload}));
-    void updateRelease(response.operation,response.expected).then(
-      result => send({result}),
+    void updateRelease(response.operation,response.expected,response.id).then(
+      result => {
+        if (!result.handedOff) return send({result});
+        shutdown();
+      },
       error => send({error:/^update\.[a-z]+$/.test(error.message) ? error.message :
         response.operation === "check" ? "update.network" : "update.failed"})
     );
