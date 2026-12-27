@@ -37,6 +37,8 @@ git push origin "refs/tags/$tag"
 | `windows-x64.zip` | Windows x64 |
 | `SHA256SUMS` | 四个安装包的 SHA-256 校验值 |
 
+Windows x64 的在线更新和发布试装均调用 .NET 的双参数 `ZipFile.ExtractToDirectory`。修改解压逻辑后，先用 Windows x64 手动构建验证程序内更新和分发包试装。
+
 在 Actions 中选择 Release SiteBridge → Run workflow 可试打包并下载构建产物，不创建 Release。普通分支推送不触发发布。如果构建失败，先查看失败步骤。若发布中断，重试前检查 Releases 是否已有同名草稿或已发布版本，工作流不会覆盖已有 Release。
 
 ## 从源码安装

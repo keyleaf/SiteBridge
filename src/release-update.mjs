@@ -74,9 +74,15 @@ async function extract(file, dir) {
         "-NoProfile",
         "-NonInteractive",
         "-Command",
-        "Expand-Archive -LiteralPath .\\package.zip -DestinationPath . -ErrorAction Stop",
+        // Windows PowerShell 5.1 may load an archive module that requires a newer .NET overload.
+        "$ErrorActionPreference = 'Stop'; " +
+          "Add-Type -AssemblyName System.IO.Compression.FileSystem; " +
+          "[System.IO.Compression.ZipFile]::ExtractToDirectory($env:SITEBRIDGE_ZIP, $env:SITEBRIDGE_DEST)",
       ],
-      options,
+      {
+        ...options,
+        env: { ...process.env, SITEBRIDGE_ZIP: file, SITEBRIDGE_DEST: dir },
+      },
     );
   } else await run("/usr/bin/tar", ["-xzf", file], options);
 }

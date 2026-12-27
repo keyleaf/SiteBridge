@@ -100,7 +100,9 @@ test("自然日只自动检查一次，重启和失败不重复请求，手动�
 });
 
 test("实际解包和差量安装，拒绝包替换和校验失败，保留配置及未变化的文件", async (t) => {
-  const home = await fs.mkdtemp(path.join(os.tmpdir(), "site-update-"));
+  const home = await fs.mkdtemp(
+    path.join(os.tmpdir(), "SiteBridge 更新 'test' -"),
+  );
   t.after(() => fs.rm(home, { recursive: true, force: true, maxRetries: 3 }));
   const windows = process.platform === "win32";
   const platform = { darwin: "macos", win32: "windows", linux: "linux" }[
@@ -181,7 +183,10 @@ test("实际解包和差量安装，拒绝包替换和校验失败，保留配�
     await save("release.json", { ...details, nodeVersion: "v99.0.0" });
     await pack();
     const manual = await update("install", await update("check"));
-    await fs.access(manual.manual);
+    assert.equal(
+      await fs.readFile(manual.manual, "utf8"),
+      JSON.stringify("manual"),
+    );
     await save("release.json", details);
     downloads = 0;
   }
