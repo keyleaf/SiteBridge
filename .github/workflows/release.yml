@@ -55,7 +55,7 @@ jobs:
           JS
       - run: npm ci
       - run: npm run build
-      - run: node --test test/install-host.test.mjs
+      - run: node --test test/install-host.test.mjs test/release-update.test.mjs
       - name: Package and test extracted installer
         if: runner.os != 'Windows'
         shell: bash

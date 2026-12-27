@@ -25,7 +25,7 @@ const windows = process.platform === "win32";
 if (windows && process.arch !== "x64") throw new Error("Windows 分发包需要 x64 Node.js");
 const executable = windows ? "dist/node.exe" : "dist/node";
 await fs.copyFile(process.execPath, executable, fs.constants.COPYFILE_FICLONE);
-await fs.copyFile("scripts/install-host.mjs","dist/install.mjs");
+await build({entryPoints:["scripts/install-host.mjs"],outfile:"dist/install.mjs",bundle:true,format:"esm",platform:"node",target:"node22"});
 if (windows) {
   await fs.writeFile("dist/install.cmd", [
     "@echo off", "setlocal DisableDelayedExpansion", "chcp 65001 >nul",

@@ -1,3 +1,4 @@
+import { version as projectVersion } from "../shared/version.js";
 import { test, expect } from "@playwright/test";
 import { createSiteStore } from "../extension/site-store.js";
 import { createToolHandler } from "../extension/handlers.js";
@@ -90,6 +91,8 @@ async function setup(page, cloudOptions = {}) {
     cloud = createCloudSync(api, store, cloudOptions);
   await page.exposeFunction("__bridge", async (msg) => {
     try {
+      if (msg.action === "release_update" && cloudOptions.releaseUpdate)
+        return cloudOptions.releaseUpdate(msg,data);
       if (msg.action === "reconnect" && cloudOptions.checkConnection)
         return cloudOptions.checkConnection(session);
       if (msg.action === "manage") {
@@ -327,7 +330,7 @@ test("shared page heading stays anchored when switching sidebar menus", async ({
       .toBe(top);
     expect((await page.locator(".app-footer").boundingBox()).y).toBe(footerTop);
     await expect(page.locator(".app-footer")).toContainText(
-      "SiteBridge · v0.28.0",
+      "SiteBridge · v" + projectVersion,
     );
   }
 });
@@ -1171,6 +1174,10 @@ test("Chinese and English keep the shared frame and navigation metrics stable", 
     });
   const before = await metrics();
   expect(before.font).toBe(before.bodyFont);
+  await page.locator(".theme-toggle").hover();
+  await expect(page.getByRole("tooltip", { name: "切换到浅色" })).toBeVisible();
+  await page.locator(".language-trigger").hover();
+  await expect(page.getByRole("tooltip", { name: "语言" })).toBeVisible();
   await page.getByRole("button", { name: "语言", exact: true }).click();
   await page.getByRole("menuitem", { name: "English", exact: true }).click();
   await expect(page.locator("html")).toHaveAttribute("lang", "en");
@@ -1561,5 +1568,47 @@ test("batch authorization after importing only offers imported sites and leaves 
   await expect(dialog.getByText("本地 Nacos")).toHaveCount(0);
   await dialog.getByRole("button",{name:"取消"}).click();
   expect(data.siteItems.find(s=>s.id==="remote").pendingAuthorization).toBe(true);
+  expect(errors).toEqual([]);
+});
+
+test("release update checks manually and downloads only after confirmation", async ({page})=>{
+  const calls=[];
+  const {errors}=await setup(page,{releaseUpdate(msg,data){
+    calls.push(msg.operation);
+    if(msg.operation==="check"){
+      data.releaseStatus={current:"0.28.0",available:true,version:"0.30.0",digest:"pinned"};
+      return {ok:true,result:data.releaseStatus};
+    }
+    expect(msg.expected).toEqual({version:"0.30.0",digest:"pinned"});
+    data.releaseStatus.manual="pending/install.cmd";
+    return {ok:true,result:{manual:data.releaseStatus.manual}};
+  }});
+  const trigger=page.locator("header").getByRole("button",{name:"检查更新",exact:true});
+  const dot=trigger.locator(".el-badge__content.is-dot");
+  const dialog=page.getByRole("dialog",{name:"检查更新"});
+  await expect(dot).toBeHidden();
+  await trigger.hover();
+  await expect(page.getByRole("tooltip",{name:"检查更新"})).toBeVisible();
+  await trigger.click();
+  await expect(dialog.getByText("v0.28.0",{exact:true})).toBeVisible();
+  await expect(dialog.getByText("v0.30.0",{exact:true})).toBeVisible();
+  await dialog.getByRole("button",{name:"关闭",exact:true}).last().click();
+  await expect(dialog).toBeHidden();
+  await expect(dot).toBeVisible();
+  await page.getByRole("menuitem",{name:"概览",exact:true}).click();
+  await expect(dot).toBeVisible();
+  await expect(page.locator(".page-overview")).not.toContainText("v0.30.0");
+  await trigger.click();
+  const install=dialog.getByRole("button",{name:"立即更新"});
+  await install.click();
+  const box=page.locator(".el-message-box");
+  await expect(page.getByText("正在下载并安装…")).toHaveCount(0);
+  await box.getByRole("button",{name:"取消"}).click();
+  await expect(box).toBeHidden();
+  expect(calls).toEqual(["check","check"]);
+  await install.click();
+  await box.getByRole("button",{name:"确认"}).click();
+  await expect(page.getByText("pending/install.cmd")).toBeVisible();
+  expect(calls).toEqual(["check","check","install"]);
   expect(errors).toEqual([]);
 });

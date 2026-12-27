@@ -1,3 +1,4 @@
+import { createReleaseUpdater } from "./release-update.mjs";
 import { z } from "zod";
 import { managementTools } from "../shared/management-tools.js";
 import path from "node:path";
@@ -27,7 +28,18 @@ function reply(socket, response) {
   catch { socket.end(encodeFrame({ error: "响应编码后超过 8MiB 桥接消息限制" })); }
 }
 
+const updateRelease = createReleaseUpdater(runtimeDir);
 const decodeChrome = frameDecoder(response => {
+  // Only Native Messaging accepts updates. No socket/MCP action forwards them.
+  if (response.action === "release_update") {
+    const send = payload => process.stdout.write(encodeFrame({action:"release_result",id:response.id,...payload}));
+    void updateRelease(response.operation,response.expected).then(
+      result => send({result}),
+      error => send({error:/^update\.[a-z]+$/.test(error.message) ? error.message :
+        response.operation === "check" ? "update.network" : "update.failed"})
+    );
+    return;
+  }
   if (response.action === "check_connection") {
     if (server.listening) publishClients(response.id);
     else server.once("listening", () => publishClients(response.id));

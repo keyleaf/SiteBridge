@@ -197,7 +197,8 @@ export function createContext(api = globalThis.chrome) {
       "bridgeStatus",
       "clientPresence",
     ]);
-    status.value = values;
+    const {releaseStatus} = await api.storage.local.get(["releaseStatus"]);
+    status.value = {...values,releaseStatus};
   }
   async function refreshPermissions() {
     for (const name of ["cookies", "bookmarks", "tabs", "downloads"])
@@ -245,7 +246,7 @@ export function createContext(api = globalThis.chrome) {
   window.addEventListener("hashchange", onHash);
   media.addEventListener("change", applyTheme);
   const onStorage = (changes, area) => {
-    if (area === "session" && (changes.bridgeStatus || changes.clientPresence))
+    if ((area === "session" && (changes.bridgeStatus || changes.clientPresence)) || (area === "local" && changes.releaseStatus))
       void run("status", refreshStatus);
     if (
       area === "local" &&
