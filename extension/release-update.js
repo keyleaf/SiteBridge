@@ -1,5 +1,16 @@
-// The native port keeps the worker alive. On reconnection, catch up after sleep or Chrome shutdown.
-export function releaseUpdates(api, request, now = () => new Date()) {
+const cooldownMs = 5 * 60 * 1000;
+
+// Keep one observer per native port. Status probes and disconnects also send presence snapshots.
+export function connectionChecks(check) {
+  let previous;
+  return ({ sessionCount = 0 } = {}) => {
+    const connected = previous === undefined || sessionCount > previous;
+    previous = sessionCount;
+    if (connected) return check();
+  };
+}
+
+export function releaseUpdates(api, request, now = Date.now) {
   let checking,
     installing = false;
   const current = api.runtime.getManifest().version;
@@ -9,10 +20,11 @@ export function releaseUpdates(api, request, now = () => new Date()) {
     if (!checking)
       checking = (async () => {
         const { releaseStatus: previous } = await storage.get("releaseStatus");
-        const day = now().toDateString();
+        const checkedAt = now();
         const last = previous?.current === current ? previous : {};
-        if (!manual && last.day === day) return last;
-        await storage.set({ releaseStatus: { ...last, current, day } });
+        const elapsed = checkedAt - last.checkedAt;
+        if (!manual && elapsed >= 0 && elapsed < cooldownMs) return last;
+        await storage.set({ releaseStatus: { ...last, current, checkedAt } });
         let status;
         try {
           const result = await request(
@@ -20,11 +32,11 @@ export function releaseUpdates(api, request, now = () => new Date()) {
             25000,
             "update.network",
           );
-          status = { current, day, ...result, reconnect: !!last.reconnect };
+          status = { current, checkedAt, ...result, reconnect: !!last.reconnect };
           if (last.digest && last.digest === result.digest)
             status.manual = last.manual;
         } catch (error) {
-          status = { ...last, current, day, error: error.message };
+          status = { ...last, current, checkedAt, error: error.message };
         }
         await storage.set({ releaseStatus: status });
         return status;
@@ -62,7 +74,7 @@ export function releaseUpdates(api, request, now = () => new Date()) {
         await storage.set({
           releaseStatus: {
             current: result.installed,
-            day: now().toDateString(),
+            checkedAt: now(),
             version: result.installed,
             available: false,
             reconnect: result.reconnect,

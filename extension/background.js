@@ -1,4 +1,4 @@
-import { releaseUpdates } from "./release-update.js";
+import { connectionChecks, releaseUpdates } from "./release-update.js";
 import { registerDownloadDirectory } from "./download-settings.js";
 import { createCallLog } from "./call-log.js";
 import { createCloudSync } from './gist-sync.js';
@@ -49,14 +49,6 @@ function requestNative(message, timeout, timeoutMessage) {
 
 
 const updates = releaseUpdates(chrome, requestNative);
-let updateTimer;
-function scheduleCheck() {
-  clearTimeout(updateTimer);
-  void updates.check().catch(()=>{});
-  const next = new Date();
-  next.setHours(24,0,1,0);
-  updateTimer = setTimeout(scheduleCheck, next.getTime() - Date.now());
-}
 
 function connect() {
   clearTimeout(reconnectTimer);
@@ -64,11 +56,11 @@ function connect() {
   chrome.storage.session.set({ bridgeStatus: "正在连接本地服务", clientPresence:null });
   try {
     port = chrome.runtime.connectNative(hostName);
-    let ready = false;
+    const onPresence = connectionChecks(() => updates.check().catch(() => {}));
     port.onMessage.addListener(async message => {
       if (message.action === "client_presence") {
+        void onPresence(message.params);
         await chrome.storage.session.set({bridgeStatus:"本地服务已连接", clientPresence:message.params});
-        if (!ready) { ready=true; scheduleCheck(); }
         if (!message.id) return;
       }
       if (message.action === "release_result" || message.action === "mcp_call_log_result" || message.action === "client_presence") {
@@ -102,7 +94,6 @@ function connect() {
     });
     port.onDisconnect.addListener(() => {
       const reason = chrome.runtime.lastError?.message || "本地服务已断开";
-      clearTimeout(updateTimer);
       port = null;
       for (const pending of nativeRequests.values()) {
         clearTimeout(pending.timer);

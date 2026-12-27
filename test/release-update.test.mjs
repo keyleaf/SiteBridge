@@ -5,7 +5,7 @@ import path from "node:path";
 import os from "node:os";
 import { createHash } from "node:crypto";
 import { execFileSync } from "node:child_process";
-import { releaseUpdates } from "../extension/release-update.js";
+import { connectionChecks, releaseUpdates } from "../extension/release-update.js";
 import { createReleaseUpdater, selectRelease } from "../src/release-update.mjs";
 
 const version = "0.30.0",
@@ -48,10 +48,27 @@ test("更新只选择当前平台的较新正式版，缺包、无摘要、预�
   );
 });
 
-test("自然日只自动检查一次，重启和失败不重复请求，手动检查可重试，安装成功后重载", async () => {
+test("每个本地连接首次就绪和新增 MCP 会话触发检查，断开及重复状态不触发", () => {
+  let calls = 0;
+  const check = () => calls++;
+  const observe = connectionChecks(check);
+  const send = sessionCount => observe({count: 1, sessionCount});
+  send(1);
+  send(1);
+  assert.equal(calls, 1);
+  send(2);
+  send(1);
+  assert.equal(calls, 2);
+  send(2);
+  assert.equal(calls, 3);
+  connectionChecks(check)({sessionCount: 0});
+  assert.equal(calls, 4);
+});
+
+test("重连和失败共享五分钟防抖，跨午夜不重置，手动检查可重试，安装成功后重载", async () => {
   const state = {},
     calls = [];
-  let day = 1,
+  let time = new Date(2026, 11, 1, 23, 59).getTime(),
     reloads = 0,
     failed = true;
   const api = {
@@ -76,16 +93,20 @@ test("自然日只自动检查一次，重启和失败不重复请求，手动�
           ? offer
           : { installed: version, reconnect: true };
       },
-      () => new Date(2026, 11, day),
+      () => time,
     );
   const updates = make();
   await Promise.all([updates.check(), updates.check()]);
+  time += 60000;
   await make().check();
   assert.equal(state.releaseStatus.error, "update.network");
   assert.deepEqual(calls, ["check"]);
   failed = false;
   await updates.check(true);
-  day++;
+  time += 299999;
+  await make().check();
+  assert.deepEqual(calls, ["check", "check"]);
+  time++;
   await make().check();
   assert.deepEqual(calls, ["check", "check", "check"]);
   await assert.rejects(
