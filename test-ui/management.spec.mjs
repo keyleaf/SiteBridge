@@ -1109,7 +1109,10 @@ test("new subscription updates the workspace picker before slow tool refresh and
       groups: [],
       sites: [],
     },
-    { kind: "share", name: "Team source" },
+    { kind: "share", name: "Team source", shareInfo: {
+      description: "Shared configuration",
+      history: [{id:crypto.randomUUID(),publishedAt:Date.now(),notes:"Added tools"}],
+    } },
   );
   const h = await setup(page, {
     workspaceDelayMs: 1000,
@@ -1131,10 +1134,12 @@ test("new subscription updates the workspace picker before slow tool refresh and
     .getByRole("dialog")
     .getByRole("button", { name: "选择订阅内容", exact: true })
     .click();
+  await expect(page.getByText("Shared configuration")).toBeVisible();
   await page
     .getByRole("dialog")
     .getByRole("button", { name: "确认订阅范围", exact: true })
     .click();
+  await expect(page.getByText("Added tools")).toBeVisible();
   await page
     .getByRole("dialog")
     .getByRole("button", { name: "应用更新", exact: true })
@@ -1149,6 +1154,12 @@ test("new subscription updates the workspace picker before slow tool refresh and
   ).toBeVisible({ timeout: 600 });
   expect(h.data.defaultWorkspaceId).toBe("default");
   await page.keyboard.press("Escape");
+  await page.getByRole("button", {name:"更新记录"}).click();
+  const history = page.getByRole("dialog", {name:"更新记录"});
+  await expect(history.getByText("Added tools")).toBeVisible();
+  await expect(history.getByText("Shared configuration")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(history).toBeHidden();
   h.data.workspaces.push({ id: "external", name: "External workspace" });
   await page.evaluate(() =>
     chrome.storage.onChanged.__dispatch({ workspaces: {} }, "local"),
@@ -1619,4 +1630,31 @@ test("release update checks manually and downloads only after confirmation", asy
   await expect(page.getByText("pending/install.cmd")).toBeVisible();
   expect(calls).toEqual(["check","check","install"]);
   expect(errors).toEqual([]);
+});
+
+test("share notes are generated from selected tools, editable and reset on republish",async({page})=>{
+  let payload;
+  const h=await setup(page,{fetcher:async(url,options)=>{
+    payload=JSON.parse(options.body);
+    return Response.json({id:"abc",html_url:"https://gist.github.com/abc",history:[{version:"v1"}]});
+  }});
+  h.data.cloudSync={token:"fixture",account:"tester",authMethod:"oauth",shares:[]};
+  await page.getByRole("menuitem",{name:"分享",exact:true}).click();
+  const button=name=>page.getByRole("button",{name,exact:true});
+  await button("创建分享").click();
+  await page.getByLabel("分享说明",{exact:true}).fill("Team docs");
+  await button("选择内容").click();
+  await button("自动生成更新说明").click();
+  const notes=page.getByRole("textbox",{name:"更新说明"});
+  await expect(notes).toHaveValue(/list_configs/);
+  await notes.fill("Ready for review");
+  await button("发布分享").click();
+  await expect(button("编辑分享")).toBeVisible();
+  const info=JSON.parse(payload.files["sitebridge.share.json"].content).payload.shareInfo;
+  expect(info.history[0].notes).toBe("Ready for review");
+  await button("编辑分享").click();
+  await expect(page.getByLabel("分享说明",{exact:true})).toHaveValue("Team docs");
+  await button("选择内容").click();
+  await expect(notes).toHaveValue("");
+  expect(h.errors).toEqual([]);
 });

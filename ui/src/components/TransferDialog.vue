@@ -1,4 +1,6 @@
 <script setup>
+import ShareNotes from "./ShareNotes.vue";
+import { generateShareNotes } from "../core/share-notes.js";
 import { requestTransferPassword } from "../core/transfer-password.js";
 import {
   decryptConfig,
@@ -33,6 +35,11 @@ const c = inject(Context),
   callback = ref(null),
   allowEncryption = ref(false),
   encryptSelection = ref(false),
+  publishing = ref(false),
+  previousShare = ref(),
+  description = ref(""),
+  notes = ref(""),
+  generated = ref(""),
   enabledSites = ref(new Set()),
   selectedTools = ref(new Set()),
   selectedNodes = ref(new Set()),
@@ -264,6 +271,10 @@ async function choose(payload, custom = {}) {
   const selection = custom.selection
     ? parseTransfer(custom.selection)
     : data.value;
+  publishing.value = !!custom.publishing;
+  description.value = custom.description || "";
+  notes.value = generated.value = "";
+  previousShare.value = custom.selection ? selection : { workspaces: [], sites: [] };
   enabledSites.value = new Set(selection.sites.map(itemKey));
   selectedTools.value = new Set(
     selection.sites.flatMap((s) =>
@@ -391,10 +402,21 @@ async function onFile(event) {
     input.value = "";
   }
 }
+async function generateNotes() {
+  const draft = generateShareNotes(previousShare.value, chosen(), t);
+  if (!draft) return ElMessage.info(t("未检测到站点或工具变更"));
+  if (notes.value && notes.value !== generated.value)
+    await c.confirm(t("替换已填写的更新说明？"));
+  notes.value = generated.value = draft;
+}
 async function submit() {
   const selected = chosen();
   if (!selected.workspaces.length) throw new Error(t("请至少选择一项"));
+  if (publishing.value && generated.value && notes.value === generated.value &&
+      generateShareNotes(previousShare.value, selected, t) !== generated.value)
+    await c.confirm(t("分享范围已变化，仍使用当前更新说明？"));
   await callback.value?.(serializeTransfer(selected), {
+    notes: notes.value,
     scope: scope(),
     encrypt: encryptSelection.value,
   });
@@ -441,7 +463,8 @@ defineExpose({
     class="transfer-dialog"
     width="min(1060px,94vw)"
     destroy-on-close
-    ><div class="transfer-grid">
+    ><ShareNotes :description="description" />
+    <div class="transfer-grid" :class="{ 'share-grid': publishing || description }">
       <div class="transfer-pane transfer-tree-pane">
         <div class="transfer-tree-toolbar">
           <el-checkbox
@@ -532,6 +555,16 @@ defineExpose({
             /></el-table></div></template
         ><el-empty v-else :description="t('请选择左侧站点查看工具')" />
       </div>
+    </div>
+    <div v-if="publishing" class="notes-editor">
+      <div class="toolbar">
+        <strong>{{ t("更新说明") }}</strong>
+        <el-button link type="primary" @click="c.run('generate-notes', generateNotes)">
+          {{ t("自动生成更新说明") }}
+        </el-button>
+      </div>
+      <el-input v-model="notes" type="textarea" :rows="3" maxlength="1000" show-word-limit
+        :aria-label="t('更新说明')" :placeholder="t('选填，向订阅者介绍本次变更')" />
     </div>
     <template #footer
       ><el-checkbox v-if="allowEncryption" v-model="encryptSelection">{{

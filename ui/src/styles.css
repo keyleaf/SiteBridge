@@ -528,6 +528,11 @@ h3 {
   justify-content: flex-end;
   gap: 10px;
 }
+.notes-editor { margin-top: 14px; }
+.notes-editor .toolbar { margin-bottom: 8px; }
+@media (min-width: 901px) {
+  .transfer-grid.share-grid { height: clamp(220px, 40vh, 500px); }
+}
 .transfer-grid {
   display: grid;
   grid-template-columns: minmax(290px, calc(40% + 8px)) minmax(0, 1fr);

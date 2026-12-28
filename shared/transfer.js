@@ -1,3 +1,4 @@
+import { shareInfoSchema } from "./share-info.js";
 import {readConfigFile,serializeConfigFile} from './config-file.js';
 import { toSiteItems, patchSiteItems, validateSiteItems, itemKey } from "./site-items.js";
 import { z } from 'zod';
@@ -90,14 +91,18 @@ export function prepareTransfer(state,input,targetWorkspaceId){
 }
 
 // Internal transfers stay normalized; only files written outside the plugin use this envelope.
-export function serializeTransferFile(input,{kind='export',name='SiteBridge export',...metadata}={}){
+export function serializeTransferFile(input,{kind='export',name='SiteBridge export',shareInfo,...metadata}={}){
  if(!['share','export'].includes(kind))throw new Error('配置文件用途不匹配');
  const data=serializeTransfer(input);
- return serializeConfigFile(kind,name,{workspaces:data.workspaces,siteItems:data.siteItems},metadata);
+ const payload={workspaces:data.workspaces,siteItems:data.siteItems};
+ if(kind==='share' && shareInfo)payload.shareInfo=shareInfoSchema.parse(shareInfo);
+ return serializeConfigFile(kind,name,payload,metadata);
 }
 
 export function parseTransferFile(input,kinds=['share','export']){
- const {payload}=readConfigFile(input,kinds);
- const contents=z.object({workspaces:z.array(z.unknown()),siteItems:z.array(z.unknown())}).strict().parse(payload);
+ const {payload,meta}=readConfigFile(input,kinds);
+ const fields={workspaces:z.array(z.unknown()),siteItems:z.array(z.unknown())};
+ if(meta.kind==='share')fields.shareInfo=shareInfoSchema.optional();
+ const {shareInfo,...contents}=z.object(fields).strict().parse(payload);
  return parseTransfer({format:'site-bridge',version:4,...contents});
 }

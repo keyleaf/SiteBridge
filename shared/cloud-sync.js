@@ -1,3 +1,4 @@
+import { shareInfoSchema } from "./share-info.js";
 import {CONFIG_FILES,readConfigFile,serializeConfigFile} from './config-file.js';
 import {subscriptionRecordsSchema} from './subscriptions.js';
 import { z } from 'zod';
@@ -22,6 +23,7 @@ const shareRecords=z.array(z.object({
   updatedAt:z.string(),
   encrypted:z.boolean().default(false),
   password:z.string().min(8).max(256).optional(),
+  shareInfo:shareInfoSchema.optional(),
   data:z.unknown(),
 }).strict().transform(share=>({...share,data:serializeTransfer(parseTransfer(share.data))})))
   .refine(shares=>new Set(shares.map(share=>share.id)).size===shares.length)

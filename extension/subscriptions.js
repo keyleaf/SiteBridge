@@ -1,3 +1,4 @@
+import { shareInfoSchema, unseenNotes } from "../shared/share-info.js";
 import {parseTransfer,parseTransferFile,serializeTransfer,exportTransfer} from '../shared/transfer.js';
 import {selectSubscription,scopeSchema,subscriptionSummary,remapSubscription} from '../shared/subscriptions.js';
 const empty={format:'site-bridge',version:4,workspaces:[],siteItems:[]};
@@ -6,7 +7,7 @@ export function createSubscriptions(api,store,{readShare,stop=async()=>{}}){
  const snapshot=async()=>{const raw=await store.directory();return Object.fromEntries(['workspaces','siteItems','siteConfigs','siteCredentials','subscriptions'].map(k=>[k,raw[k]]));};
  async function records(){return (await api.storage.local.get('subscriptions')).subscriptions||{};}
  async function get(id){const record=(await records())[id];if(!record)throw new Error('订阅不存在');return record;}
- async function preview(gist,password){const remote=await readShare(gist,password),data=serializeTransfer(parseTransferFile(remote.content,['share'])),key=crypto.randomUUID();previews.clear();previews.set(key,{...remote,data,createdAt:Date.now()});return {key,data,version:remote.version};}
+ async function preview(gist,password){const remote=await readShare(gist,password),data=serializeTransfer(parseTransferFile(remote.content,['share'])),key=crypto.randomUUID();previews.clear();previews.set(key,{...remote,data,createdAt:Date.now()});return {key,data,version:remote.version,description:remote.content.payload.shareInfo?.description||""};}
  return {
   list:async()=>Object.values(await records()).map(({source,scope,localAuth,...record})=>record),
   async handle(operation,p={}){
@@ -23,9 +24,12 @@ export function createSubscriptions(api,store,{readShare,stop=async()=>{}}){
     const scope=scopeSchema.parse(p.scope||previous?.scope),selected=selectSubscription(source,scope),record={...previous,id:previous?.id||crypto.randomUUID(),gistId:fetched.id,name:String(p.name||previous?.name||'SiteBridge').trim().slice(0,100),version:fetched.version,scope,source,spaces:structuredClone(previous?.spaces||{}),updatedAt:new Date().toISOString()};
     if(!record.name)throw new Error('请填写订阅名称');
     for(const w of selected.workspaces)record.spaces[w.id]??={workspaceId:crypto.randomUUID()};
+    const info=shareInfoSchema.optional().parse(fetched.content.payload.shareInfo);
+    if(info)record.shareInfo=info;
+    else delete record.shareInfo;
     const key=crypto.randomUUID(),summary=subscriptionSummary(previous?selectSubscription(previous.source,previous.scope):empty,selected);
     plans.clear();plans.set(key,{record,selected,expected,createdAt:Date.now()});
-    return {key,summary,version:record.version};
+    return {key,summary,version:record.version,description:info?.description||"",notes:unseenNotes(previous?.shareInfo,info)};
    }
    if(operation==='subscriptionApply'){
     const plan=plans.get(p.key);if(!plan||Date.now()-plan.createdAt>15*60*1000)throw new Error('订阅预览已过期，请重新检查');

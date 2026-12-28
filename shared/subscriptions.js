@@ -1,3 +1,4 @@
+import { shareInfoSchema } from "./share-info.js";
 import {z} from 'zod';
 import {parseTransfer,serializeTransfer} from './transfer.js';
 import {itemKey} from './site-items.js';
@@ -27,4 +28,4 @@ export function subscriptionSummary(oldInput,newInput){
  }return summary;
 }
 
-export const subscriptionRecordsSchema=z.record(z.string(),z.object({id:key,gistId:key,name:z.string().min(1).max(100),version:key,scope:scopeSchema,source:z.unknown().transform(value=>serializeTransfer(parseTransfer(value))),spaces:z.record(z.string(),z.object({workspaceId:key,alias:z.string().min(1).max(80).optional()}).strict()),localAuth:z.record(z.string(),list).optional(),updatedAt:z.string()}).strict());
+export const subscriptionRecordsSchema=z.record(z.string(),z.object({id:key,gistId:key,name:z.string().min(1).max(100),version:key,shareInfo:shareInfoSchema.optional(),scope:scopeSchema,source:z.unknown().transform(value=>serializeTransfer(parseTransfer(value))),spaces:z.record(z.string(),z.object({workspaceId:key,alias:z.string().min(1).max(80).optional()}).strict()),localAuth:z.record(z.string(),list).optional(),updatedAt:z.string()}).strict());

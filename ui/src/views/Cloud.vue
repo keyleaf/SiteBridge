@@ -1,4 +1,5 @@
 <script setup>
+import ShareNotes from "../components/ShareNotes.vue";
 import { requestTransferPassword } from "../core/transfer-password.js";
 import {
   inject,
@@ -39,7 +40,9 @@ const c = inject(Context),
   syncMode = ref("merge"),
   choices = reactive({}),
   shareOpen = ref(false),
-  shareForm = reactive({ id: "", name: "", link: "" }),
+  shareForm = reactive({ id: "", name: "", link: "", description: "" }),
+  historyOpenForShare = ref(false),
+  shareHistory = ref(),
   subscriptionOpen = ref(false),
   subForm = reactive({ name: "", link: "" }),
   subscriptionPlan = ref(null),
@@ -244,6 +247,7 @@ function editShare(record) {
   Object.assign(shareForm, {
     id: record?.id || "",
     name: record?.name || "SiteBridge",
+    description: record?.shareInfo?.description || "",
     link: "",
   });
   shareOpen.value = true;
@@ -252,6 +256,7 @@ async function chooseShare() {
   if (!shareForm.name.trim()) throw new Error(t("请填写分享名称"));
   const id = shareForm.id,
     name = shareForm.name.trim(),
+    description = shareForm.description.trim(),
     selection = id ? await c.cloud("shareData", { id }) : undefined;
   shareOpen.value = false;
   await transfer.value.choose(serializeTransfer(exportTransfer(c.data.value)), {
@@ -259,14 +264,15 @@ async function chooseShare() {
     submit: t("发布分享"),
     selection,
     allowEncryption: !id,
-    onSubmit: async (data, { encrypt }) => {
+    publishing: true,
+    onSubmit: async (data, { encrypt, notes }) => {
       const existing = state.value.shares?.find((share) => share.id === id);
       const password = encrypt
         ? await requestTransferPassword(t, "设置分享密码", true)
         : existing?.encrypted
           ? await requestTransferPassword(t, "解锁分享")
           : undefined;
-      await c.cloud("publish", { id: id || undefined, name, data, password });
+      await c.cloud("publish", { id: id || undefined, name, data, password, description, notes });
       await refresh();
       ElMessage.success(t("分享已发布"));
     },
@@ -329,6 +335,7 @@ function chooseSubscription(record) {
       title: t("选择订阅内容"),
       submit: t("确认订阅范围"),
       selection: result.selection,
+      description: result.description,
       onSubmit: async (data, { scope }) => {
         subscriptionPlan.value = await c.cloud("subscriptionPlan", {
           id: record?.id,
@@ -706,6 +713,10 @@ onUnmounted(() => {
         <p class="muted" style="margin: 12px 0 0">
           {{ new Date(subscription.updatedAt).toLocaleString() }} ·
           {{ subscription.version?.slice(0, 8) }}
+          <el-button v-if="subscription.shareInfo" link type="primary"
+            @click="shareHistory = subscription; historyOpenForShare = true">
+            {{ t("更新记录") }}
+          </el-button>
         </p>
       </div>
       <el-empty
@@ -896,7 +907,11 @@ onUnmounted(() => {
       ><el-form-item v-else :label="t('分享名称')"
         ><el-input
           v-model="shareForm.name"
-          maxlength="100" /></el-form-item></el-form
+          maxlength="100" /></el-form-item>
+      <el-form-item v-if="shareForm.id !== 'import'" :label="t('分享说明')">
+        <el-input v-model="shareForm.description" type="textarea" :rows="3"
+          maxlength="500" show-word-limit :placeholder="t('选填，介绍分享内容和使用注意事项')" />
+      </el-form-item></el-form
     ><template #footer
       ><el-button @click="shareOpen = false">{{ t("取消") }}</el-button
       ><el-button
@@ -912,6 +927,11 @@ onUnmounted(() => {
       ></template
     ></el-dialog
   >
+  <el-dialog v-model="historyOpenForShare" :title="t('更新记录')" width="min(620px, 94vw)">
+    <h3>{{ shareHistory?.name }}</h3>
+    <ShareNotes :description="shareHistory?.shareInfo?.description" :notes="shareHistory?.shareInfo?.history" />
+    <p v-if="!shareHistory?.shareInfo?.history?.length" class="muted">{{ t("暂无更新说明") }}</p>
+  </el-dialog>
   <el-dialog v-model="subscriptionOpen" :title="t('添加订阅')" width="520px"
     ><el-form label-position="top"
       ><el-form-item :label="t('订阅名称')"
@@ -933,6 +953,7 @@ onUnmounted(() => {
     :title="t('订阅更新预览')"
     width="650px"
     ><div v-loading="c.busy.has('subscription-check')">
+      <ShareNotes :description="subscriptionPlan?.description" :notes="subscriptionPlan?.notes" />
       <el-table :data="summaryRows"
         ><el-table-column prop="kind" :label="t('内容')" /><el-table-column
           v-for="[key, label] in [

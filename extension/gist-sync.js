@@ -1,3 +1,4 @@
+import { publishInfo } from "../shared/share-info.js";
 import { encryptBackup, decryptBackup, readEncryptedBackup, encryptConfig, decryptConfig, readEncryptedConfig } from '../shared/backup-encryption.js';
 import {readConfigFile} from '../shared/config-file.js';
 import {createSubscriptions} from './subscriptions.js';
@@ -301,10 +302,11 @@ export function createCloudSync(api,store,{fetcher=fetch,stop=async()=>{}}={}) {
         if(!p.password)throw new Error('请输入分享密码');
         await readShare(existing.id,p.password,github);
       }
-      let file=serializeTransferFile(data,{kind:'share',name,appVersion:api.runtime?.getManifest?.().version||'development'});
+      const shareInfo=publishInfo(existing?.shareInfo,p.description,p.notes);
+      let file=serializeTransferFile(data,{kind:'share',name,shareInfo,appVersion:api.runtime?.getManifest?.().version||'development'});
       if(encrypted)file=await encryptConfig(file,p.password,'share');
       const result=await github.write(existing?.id,SHARE_FILE,file,existing?.version,'SiteBridge · '+name);
-      const record={...result,name,encrypted,...(encrypted?{password:p.password}:{}),updatedAt:new Date().toISOString(),data};state.shares=[...(state.shares||[]).filter(x=>x.id!==record.id),record];await saveState(state);if(encrypted)await rememberSharePassword(record.id,p.password);return status();
+      const record={...result,name,...(shareInfo?{shareInfo}:{}),encrypted,...(encrypted?{password:p.password}:{}),updatedAt:new Date().toISOString(),data};state.shares=[...(state.shares||[]).filter(x=>x.id!==record.id),record];await saveState(state);if(encrypted)await rememberSharePassword(record.id,p.password);return status();
     }
     if(operation==='shareData'){const share=state.shares.find(x=>x.id===p.id);if(!share)throw new Error('分享不存在');return share.data;}
     if(operation==='deleteShare'){
