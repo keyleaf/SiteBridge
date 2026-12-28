@@ -114,3 +114,29 @@ test("手动检查连接可在没有 MCP 客户端时取得带请求 ID 的实�
   await until(() => messages.some(message => message.id === "check-1"));
   assert.equal(messages.find(message => message.id === "check-1").params.count, 0);
 });
+
+test("本地服务就绪和 MCP 新连接均可独立触发过期日志清理", async t => {
+  const { createMcpCallLog } = await import("../src/mcp-call-log.mjs");
+  const { DatabaseSync } = await import("node:sqlite");
+  const work = await fs.mkdtemp(path.join(os.tmpdir(), "sb-log-"));
+  const log = createMcpCallLog(path.join(work, "logs"), { now: () => 1 });
+  let host, stop, db;
+  t.after(async () => {
+    stop?.();
+    await stopHost(host);
+    db?.close();
+    await log.close();
+    await fs.rm(work, { recursive: true, force: true });
+  });
+  await log.start({ tool: "before_start" });
+  db = new DatabaseSync((await log.settings()).file);
+  const count = db.prepare("SELECT COUNT(*) AS n FROM mcp_calls");
+  host = await startHost(work, []);
+  await until(() => count.get().n === 0);
+  // Simulate a new local day without restarting the native host.
+  db.exec("UPDATE mcp_log_settings SET cleanupDay='2000-1-1'");
+  await log.start({ tool: "before_connect" });
+  assert.equal(count.get().n, 1);
+  stop = registerClientPresence({ name: "cleanup-test" }, { path: path.join(work, "bridge.sock") });
+  await until(() => count.get().n === 0);
+});

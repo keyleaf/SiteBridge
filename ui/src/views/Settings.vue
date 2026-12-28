@@ -156,7 +156,7 @@ function selectTab(name) {
             />
           </el-form-item>
           <p class="muted">
-            {{ t("每天首次调用时清理过期日志，修改后于下一次调用生效。") }}
+            {{ t("本地服务或 MCP 客户端连接时，每天清理一次过期日志。修改保留天数后立即清理。") }}
           </p>
           <div class="actions log-settings-actions">
             <el-button

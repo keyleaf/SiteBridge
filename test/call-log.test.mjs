@@ -123,7 +123,7 @@ test("SQLite 调用记录更新、分页筛选、重启恢复和清空", async (
   }
 });
 
-test("保留天数持久保存，每天首次写入清理，配置修改在下次写入生效", async () => {
+test("连接清理按自然日去重，跨重启持久化，修改保留天数立即清理", async () => {
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), "mcp-log-retention-"));
   let time = new Date(2026, 11, 7, 12).getTime();
   let log = createMcpCallLog(dir, { now: () => time });
@@ -131,7 +131,9 @@ test("保留天数持久保存，每天首次写入清理，配置修改在下�
     assert.equal((await log.settings()).retentionDays, 30);
     const first = await log.start({ tool: "first" });
     time += 2 * 86400000;
+    assert.equal(await log.cleanupOnConnect(), 0);
     await log.configure({ retentionDays: 1 });
+    assert.equal((await log.list()).total, 0);
     await log.start({ tool: "second" });
     await log.finish({ id: first, duration: 1 });
     assert.equal((await log.list()).total, 1);
@@ -142,10 +144,16 @@ test("保留天数持久保存，每天首次写入清理，配置修改在下�
     await log.close();
     log = createMcpCallLog(dir, { now: () => time });
     assert.equal((await log.settings()).retentionDays, 1);
+    assert.equal(await log.cleanupOnConnect(), 0);
+    await log.configure({ retentionDays: 1 });
     await log.start({ tool: "same_day" });
     assert.equal((await log.list()).total, 2);
     time += 86400000;
     await log.start({ tool: "next_day" });
+    assert.equal((await log.list()).total, 3);
+    assert.equal(await log.cleanupOnConnect(), 1);
+    time += 1;
+    assert.equal(await log.cleanupOnConnect(), 0);
     assert.equal((await log.list()).total, 2);
     await log.configure({ retentionDays: 2 });
     await log.start({ tool: "after_config" });

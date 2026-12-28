@@ -6,8 +6,6 @@ import { DatabaseSync } from "node:sqlite";
 export function createMcpCallLog(directory, { now = Date.now } = {}) {
   const file = path.join(directory, "mcp-calls.sqlite");
   let database;
-  let retentionDays = 30;
-  let cleanupDay = "";
   function db() {
     if (database) return database;
     fs.mkdirSync(directory, { recursive: true, mode: 0o700 });
@@ -52,11 +50,6 @@ export function createMcpCallLog(directory, { now = Date.now } = {}) {
         CREATE INDEX IF NOT EXISTS mcp_calls_status_time ON mcp_calls(status, time DESC, sequence DESC);
         UPDATE mcp_calls SET status = 'interrupted' WHERE status = 'running';
       `);
-      ({ retentionDays, cleanupDay } = connection
-        .prepare(
-          "SELECT retentionDays,cleanupDay FROM mcp_log_settings WHERE id=1",
-        )
-        .get());
       database = connection;
       return database;
     } catch (error) {
@@ -83,7 +76,32 @@ export function createMcpCallLog(directory, { now = Date.now } = {}) {
       : fallback;
   };
 
+  function settings(connection) {
+    return connection.prepare(
+      "SELECT retentionDays,cleanupDay FROM mcp_log_settings WHERE id=1",
+    ).get();
+  }
+
+  function cleanup(newDays) {
+    return transaction((connection) => {
+      const { retentionDays, cleanupDay } = settings(connection);
+      const time = now();
+      const date = new Date(time);
+      const today = [date.getFullYear(), date.getMonth() + 1, date.getDate()].join("-");
+      const days = newDays ?? retentionDays;
+      if (days === retentionDays && cleanupDay === today) return 0;
+      const { changes } = connection.prepare("DELETE FROM mcp_calls WHERE time < ?")
+        .run(time - days * 86400000);
+      connection.prepare("UPDATE mcp_log_settings SET retentionDays=?, cleanupDay=? WHERE id=1")
+        .run(days, today);
+      return changes;
+    });
+  }
+
   return {
+    async cleanupOnConnect() {
+      return cleanup();
+    },
     async start(input) {
       const text = (value) =>
         typeof value === "string" ? value.slice(0, 200) : "";
@@ -102,23 +120,7 @@ export function createMcpCallLog(directory, { now = Date.now } = {}) {
         site: text(input.site),
         arguments: JSON.stringify(input.arguments ?? {}),
       };
-      const date = new Date(row.time);
-      const today = [
-        date.getFullYear(),
-        date.getMonth() + 1,
-        date.getDate(),
-      ].join("-");
-      let cleaned = false;
       transaction((connection) => {
-        if (cleanupDay !== today) {
-          connection
-            .prepare("DELETE FROM mcp_calls WHERE time < ?")
-            .run(row.time - retentionDays * 86400000);
-          connection
-            .prepare("UPDATE mcp_log_settings SET cleanupDay=? WHERE id=1")
-            .run(today);
-          cleaned = true;
-        }
         connection
           .prepare(
             `
@@ -146,7 +148,6 @@ export function createMcpCallLog(directory, { now = Date.now } = {}) {
               .toLowerCase(),
           );
       });
-      if (cleaned) cleanupDay = today;
       return row.id;
     },
     async finish({
@@ -235,8 +236,7 @@ export function createMcpCallLog(directory, { now = Date.now } = {}) {
       });
     },
     async settings() {
-      db();
-      return { retentionDays, file };
+      return { retentionDays: settings(db()).retentionDays, file };
     },
     async configure(input) {
       if (
@@ -246,14 +246,8 @@ export function createMcpCallLog(directory, { now = Date.now } = {}) {
       ) {
         throw new Error("日志保留天数须为 1 至 3650 的整数");
       }
-      db()
-        .prepare(
-          "UPDATE mcp_log_settings SET retentionDays=?, cleanupDay='' WHERE id=1",
-        )
-        .run(input.retentionDays);
-      retentionDays = input.retentionDays;
-      cleanupDay = "";
-      return { retentionDays, file };
+      cleanup(input.retentionDays);
+      return { retentionDays: input.retentionDays, file };
     },
     async clear() {
       db().exec("DROP TABLE mcp_calls;");

@@ -425,7 +425,7 @@ export default {
   "日志文件": "Log file",
   "日志保留": "Log retention",
   "日志保留天数": "Log retention days",
-  "每天首次调用时清理过期日志，修改后于下一次调用生效。": "Expired logs are removed on the first call each day. Changes apply on the next call.",
+  "本地服务或 MCP 客户端连接时，每天清理一次过期日志。修改保留天数后立即清理。": "Expired logs are cleared once a day when the local service or an MCP client connects. Changing retention triggers immediate cleanup.",
   "文件下载权限": "File download permission",
   "允许下载站点文件": "Allow downloading site files",
   "通过 Chrome 下载已授权站点附件，完成后向 AI 返回本地文件路径。": "Download attachments from authorized sites using Chrome and return local paths to AI.",

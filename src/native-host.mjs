@@ -16,6 +16,11 @@ const callLogs = createMcpCallLog(path.join(runtimeDir, "logs"));
 const pending = new Map();
 const connections = new Set();
 const clients = new Map();
+function cleanupLogsOnConnect() {
+  void callLogs.cleanupOnConnect().then(deleted => {
+    if (deleted && !closing) process.stdout.write(encodeFrame({action:"mcp_call_log_changed"}));
+  }).catch(error => console.error("Call log cleanup failed", error));
+}
 function publishClients(id) {
   if (!closing) process.stdout.write(encodeFrame({action:"client_presence",id,params:clientPresenceSummary(clients)}));
 }
@@ -94,7 +99,7 @@ const server = net.createServer(socket => {
       if (clients.size >= 1000) return reply(socket, {error:"客户端会话数量已达上限"});
       clients.set(socket, {name:clean(params.name,120),title:clean(params.title,120),version:clean(params.version,80)});
       socket.setTimeout(0);
-      socket.write(encodeFrame({result:{registered:true}})); publishClients(); return;
+      socket.write(encodeFrame({result:{registered:true}})); publishClients(); cleanupLogsOnConnect(); return;
     }
     if (request.action === "query_call_logs") {
       void (async () => {
@@ -148,7 +153,7 @@ async function removeStaleSocket() {
 }
 if (!windows) await removeStaleSocket();
 server.listen(socketPath, async () => {
-  try { if (!windows) await fs.chmod(socketPath, 0o600); publishClients(); }
+  try { if (!windows) await fs.chmod(socketPath, 0o600); publishClients(); cleanupLogsOnConnect(); }
   catch { shutdown(); }
 });
 server.on("error", shutdown);
