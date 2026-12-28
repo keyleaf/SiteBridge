@@ -929,7 +929,9 @@ test("breadcrumb subscription badge opens and locates its subscription", async (
       updatedAt: new Date().toISOString(),
     },
   };
+  h.data.subscriptionStatus = {updates:{"sub-one":{gistId:"abc",version:"v1"}}};
   await page.reload();
+  await expect(page.locator(".el-menu .subscription-dot")).toBeVisible();
   await page.getByRole("heading", { name: "LCRJ", exact: true }).click();
   await page.getByRole("heading", { name: "本地 Nacos", exact: true }).click();
   await page.locator(".el-breadcrumb .subscription-link").click();
@@ -938,10 +940,16 @@ test("breadcrumb subscription badge opens and locates its subscription", async (
   ).toHaveAttribute("aria-selected", "true");
   const record = page.locator("#subscription-sub-one");
   await expect(record).toContainText("Team source");
+  await expect(page.getByRole("tab", {name:"我的订阅"}).locator(".subscription-dot")).toBeVisible();
+  await expect(record.getByRole("button", {name:"有更新"})).toBeVisible();
   await expect(record).toHaveClass(/subscription-highlight/);
   await expect(record).toBeInViewport();
   await expect(record).toBeFocused();
   expect(page.url()).toContain("#sharing/sub-one/subscriptions");
+  h.data.subscriptions["sub-one"].version = "v2";
+  await page.reload();
+  await expect(record.getByRole("button", {name:"检查更新"})).toBeVisible();
+  await expect(page.locator(".subscription-dot")).toHaveCount(0);
   expect(h.errors).toEqual([]);
 });
 

@@ -97,6 +97,14 @@ h3 {
 .el-menu-item.is-active {
   background: var(--el-color-primary-light-9);
 }
+.subscription-dot {
+  width: 8px;
+  height: 8px;
+  flex: none;
+  margin-left: 4px;
+  background: var(--el-color-danger);
+  border-radius: 50%;
+}
 .el-menu-item .el-tag {
   margin-left: auto;
 }

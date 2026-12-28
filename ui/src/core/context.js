@@ -6,6 +6,7 @@ import {
   writePreferences,
 } from "../../../extension/preferences.js";
 import { permissionPattern } from "../../../extension/site-config.js";
+import { pendingSubscriptions } from "../../../extension/subscription-updates.js";
 import { subscriptionForWorkspace } from "../../../shared/subscriptions.js";
 export const Context = Symbol("SiteBridge");
 const defaultTab = view => view === "site" ? "basic" : "tools";
@@ -197,8 +198,8 @@ export function createContext(api = globalThis.chrome) {
       "bridgeStatus",
       "clientPresence",
     ]);
-    const {releaseStatus} = await api.storage.local.get(["releaseStatus"]);
-    status.value = {...values,releaseStatus};
+    const {releaseStatus, subscriptionStatus} = await api.storage.local.get(["releaseStatus", "subscriptionStatus"]);
+    status.value = {...values,releaseStatus,subscriptionStatus};
   }
   async function refreshPermissions() {
     for (const name of ["cookies", "bookmarks", "tabs", "downloads"])
@@ -246,7 +247,7 @@ export function createContext(api = globalThis.chrome) {
   window.addEventListener("hashchange", onHash);
   media.addEventListener("change", applyTheme);
   const onStorage = (changes, area) => {
-    if ((area === "session" && (changes.bridgeStatus || changes.clientPresence)) || (area === "local" && changes.releaseStatus))
+    if ((area === "session" && (changes.bridgeStatus || changes.clientPresence)) || (area === "local" && (changes.releaseStatus || changes.subscriptionStatus)))
       void run("status", refreshStatus);
     if (
       area === "local" &&
@@ -309,6 +310,7 @@ export function createContext(api = globalThis.chrome) {
     dirty,
     status,
     cloudState,
+    pendingSubscriptions: computed(() => pendingSubscriptions(data.value.subscriptions, status.value.subscriptionStatus)),
     permissions,
     currentSpace,
     hasAccess,

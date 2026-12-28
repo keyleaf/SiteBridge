@@ -648,8 +648,12 @@ onUnmounted(() => {
       <el-empty
         v-if="!state.shares?.length"
         :description="t('暂无分享')" /></el-tab-pane
-    ><el-tab-pane :label="t('我的订阅')" name="subscriptions"
-      ><div class="toolbar">
+    ><el-tab-pane name="subscriptions">
+      <template #label>
+        {{ t("我的订阅") }}
+        <i v-if="c.pendingSubscriptions.value.size" class="subscription-dot" aria-hidden="true"></i>
+      </template>
+      <div class="toolbar">
         <span></span
         ><el-button type="primary" @click="addSubscription">{{
           t("添加订阅")
@@ -676,7 +680,8 @@ onUnmounted(() => {
             <el-button
               :loading="c.busy.has('subscription-check')"
               @click="checkSubscription(subscription)"
-              >{{ t("检查更新") }}</el-button><el-button
+              :type="c.pendingSubscriptions.value.has(subscription.id) ? 'primary' : 'default'"
+              >{{ t(c.pendingSubscriptions.value.has(subscription.id) ? "有更新" : "检查更新") }}</el-button><el-button
               @click="chooseSubscription(subscription)"
               >{{ t("调整范围") }}</el-button
             ><el-button

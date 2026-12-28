@@ -70,6 +70,7 @@ export default {
   "转为本地内容": "Keep as local content",
   "删除订阅内容": "Delete subscription content",
   "已取消订阅": "Unsubscribed",
+  "有更新": "Update available",
   "检查更新": "Check for updates",
   "调整范围": "Adjust selection",
   "复制为本地内容": "Copy to local content",

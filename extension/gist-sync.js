@@ -60,7 +60,13 @@ export function createGistClient(token,fetcher=fetch) {
     }
     throw new Error('GitHub 文件数量过多，未能完成备份查找，请稍后重试');
   }
-  return {read,write,findBackups,remove:async(id,filename,version)=>{const current=await read(id,filename);if(current.version!==version)throw new Error('云端分享已变化，请先更新记录');await request('/gists/'+gistId(id),{method:'DELETE'});},user:()=>request('/user'),history:async id=>{
+  async function latestVersion(id) {
+    const commits = await request('/gists/' + gistId(id) + '/commits?per_page=1');
+    const version = commits?.[0]?.version;
+    if (typeof version !== 'string' || !version) throw new Error('Gist version missing');
+    return version;
+  }
+  return {read,write,latestVersion,findBackups,remove:async(id,filename,version)=>{const current=await read(id,filename);if(current.version!==version)throw new Error('云端分享已变化，请先更新记录');await request('/gists/'+gistId(id),{method:'DELETE'});},user:()=>request('/user'),history:async id=>{
     const current=await request('/gists/'+gistId(id));
     const commits=await request('/gists/'+gistId(id)+'/commits?per_page=30');
     const head=current.history?.[0],seen=new Set();

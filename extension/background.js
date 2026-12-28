@@ -1,7 +1,8 @@
 import { connectionChecks, releaseUpdates } from "./release-update.js";
 import { registerDownloadDirectory } from "./download-settings.js";
 import { createCallLog } from "./call-log.js";
-import { createCloudSync } from './gist-sync.js';
+import { subscriptionChecks } from "./subscription-updates.js";
+import { createGistClient, createCloudSync } from './gist-sync.js';
 import {errorInfo} from "../shared/errors.js";
 import { createDefaultHandler } from "./handlers.js";
 import { createHostAuthorization } from "./host-authorization.js";
@@ -49,6 +50,7 @@ function requestNative(message, timeout, timeoutMessage) {
 
 
 const updates = releaseUpdates(chrome, requestNative);
+const checkSubscriptions = subscriptionChecks(chrome, createGistClient().latestVersion);
 
 function connect() {
   clearTimeout(reconnectTimer);
@@ -56,7 +58,10 @@ function connect() {
   chrome.storage.session.set({ bridgeStatus: "正在连接本地服务", clientPresence:null });
   try {
     port = chrome.runtime.connectNative(hostName);
-    const onPresence = connectionChecks(() => updates.check().catch(() => {}));
+    const onPresence = connectionChecks(() => {
+      void updates.check().catch(() => {});
+      void checkSubscriptions().catch(() => {});
+    });
     port.onMessage.addListener(async message => {
       if (message.action === "client_presence") {
         void onPresence(message.params);
