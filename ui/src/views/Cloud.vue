@@ -1,4 +1,5 @@
 <script setup>
+import { sourceUnavailable } from "../../../extension/subscription-updates.js";
 import ShareNotes from "../components/ShareNotes.vue";
 import { requestTransferPassword } from "../core/transfer-password.js";
 import {
@@ -658,7 +659,7 @@ onUnmounted(() => {
     ><el-tab-pane name="subscriptions">
       <template #label>
         {{ t("我的订阅") }}
-        <i v-if="c.pendingSubscriptions.value.size" class="subscription-dot" aria-hidden="true"></i>
+        <i v-if="c.subscriptionIndicator.value" class="subscription-dot" :class="c.subscriptionIndicator.value" aria-hidden="true"></i>
       </template>
       <div class="toolbar">
         <span></span
@@ -711,6 +712,8 @@ onUnmounted(() => {
           </div>
         </div>
         <p class="muted" style="margin: 12px 0 0">
+          <el-tag v-if="sourceUnavailable(subscription, c.status.value.subscriptionStatus)"
+            type="warning" size="small">{{ t("订阅源不可用") }}</el-tag>
           {{ new Date(subscription.updatedAt).toLocaleString() }} ·
           {{ subscription.version?.slice(0, 8) }}
           <el-button v-if="subscription.shareInfo" link type="primary"

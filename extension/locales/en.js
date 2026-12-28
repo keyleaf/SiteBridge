@@ -87,6 +87,7 @@ export default {
   "修改工具": "Updated tools",
   "移除工具": "Removed tools",
   "内容较多，请补充重点变更": "More changes omitted. Summarize the highlights.",
+  "订阅源不可用": "Subscription source unavailable",
   "有更新": "Update available",
   "检查更新": "Check for updates",
   "调整范围": "Adjust selection",

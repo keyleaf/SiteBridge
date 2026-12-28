@@ -102,8 +102,11 @@ h3 {
   height: 8px;
   flex: none;
   margin-left: 4px;
-  background: var(--el-color-danger);
+  background: var(--el-color-success);
   border-radius: 50%;
+}
+.subscription-dot.warning {
+  background: var(--el-color-warning);
 }
 .el-menu-item .el-tag {
   margin-left: auto;

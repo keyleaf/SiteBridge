@@ -6,7 +6,7 @@ import {
   writePreferences,
 } from "../../../extension/preferences.js";
 import { permissionPattern } from "../../../extension/site-config.js";
-import { pendingSubscriptions } from "../../../extension/subscription-updates.js";
+import { pendingSubscriptions, sourceUnavailable } from "../../../extension/subscription-updates.js";
 import { subscriptionForWorkspace } from "../../../shared/subscriptions.js";
 export const Context = Symbol("SiteBridge");
 const defaultTab = view => view === "site" ? "basic" : "tools";
@@ -59,6 +59,16 @@ export function createContext(api = globalThis.chrome) {
     subscription = computed(() =>
       subscriptionForWorkspace(data.value.subscriptions, workspaceId.value),
     );
+  const pending = computed(() =>
+    pendingSubscriptions(data.value.subscriptions, status.value.subscriptionStatus),
+  );
+  const subscriptionIndicator = computed(() => {
+    if (pending.value.size) return "success";
+    const unavailable = Object.values(data.value.subscriptions || {}).some(
+      record => sourceUnavailable(record, status.value.subscriptionStatus),
+    );
+    return unavailable ? "warning" : "";
+  });
   const granted = computed(() => new Set(data.value.grantedOrigins || []));
   const hasAccess = site => granted.value.has(permissionPattern(site.baseUrl));
   const extraEnglish = {
@@ -310,7 +320,8 @@ export function createContext(api = globalThis.chrome) {
     dirty,
     status,
     cloudState,
-    pendingSubscriptions: computed(() => pendingSubscriptions(data.value.subscriptions, status.value.subscriptionStatus)),
+    pendingSubscriptions: pending,
+    subscriptionIndicator,
     permissions,
     currentSpace,
     hasAccess,

@@ -114,7 +114,7 @@ onUnmounted(c.cleanup);
             :index="key"
             ><el-icon><component :is="icon" /></el-icon
             ><span>{{ t(label) }}</span
-            ><i v-if="key === 'sharing' && c.pendingSubscriptions.value.size" class="subscription-dot" aria-hidden="true"></i
+            ><i v-if="key === 'sharing' && c.subscriptionIndicator.value" class="subscription-dot" :class="c.subscriptionIndicator.value" aria-hidden="true"></i
             ><el-tag
               v-if="key === 'tools' || key === 'builtin'"
               size="small"

@@ -75,7 +75,7 @@ function update(operation, expected) {
       <el-badge
         is-dot
         :hidden="!release.available && !release.reconnect"
-        :type="release.available ? 'danger' : 'warning'"
+        :type="release.available ? 'success' : 'warning'"
       >
         <svg
           width="23"

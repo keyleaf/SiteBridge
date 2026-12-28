@@ -126,6 +126,7 @@ async function setup(page, cloudOptions = {}) {
     window.chrome = {
       runtime: {
         sendMessage: (msg) => window.__bridge(msg),
+        getPlatformInfo: async () => ({ os: "mac" }),
         getManifest: () => ({ version: "0.28.0" }),
       },
       storage: {
@@ -929,7 +930,13 @@ test("breadcrumb subscription badge opens and locates its subscription", async (
       updatedAt: new Date().toISOString(),
     },
   };
-  h.data.subscriptionStatus = {updates:{"sub-one":{gistId:"abc",version:"v1"}}};
+  h.data.subscriptions.offline = {
+    ...h.data.subscriptions["sub-one"], id:"offline", gistId:"def", name:"Unavailable", spaces:{},
+  };
+  h.data.subscriptionStatus = {
+    updates:{"sub-one":{gistId:"abc",version:"v1"}},
+    missing:{offline:{gistId:"def",count:2}},
+  };
   await page.reload();
   await expect(page.locator(".el-menu .subscription-dot")).toBeVisible();
   await page.getByRole("heading", { name: "LCRJ", exact: true }).click();
@@ -940,6 +947,8 @@ test("breadcrumb subscription badge opens and locates its subscription", async (
   ).toHaveAttribute("aria-selected", "true");
   const record = page.locator("#subscription-sub-one");
   await expect(record).toContainText("Team source");
+  await expect(page.locator(".subscription-dot.success")).toHaveCount(2);
+  await expect(page.getByText("订阅源不可用",{exact:true})).toBeVisible();
   await expect(page.getByRole("tab", {name:"我的订阅"}).locator(".subscription-dot")).toBeVisible();
   await expect(record.getByRole("button", {name:"有更新"})).toBeVisible();
   await expect(record).toHaveClass(/subscription-highlight/);
@@ -949,6 +958,9 @@ test("breadcrumb subscription badge opens and locates its subscription", async (
   h.data.subscriptions["sub-one"].version = "v2";
   await page.reload();
   await expect(record.getByRole("button", {name:"检查更新"})).toBeVisible();
+  await expect(page.locator(".subscription-dot.warning")).toHaveCount(2);
+  h.data.subscriptionStatus.missing = {};
+  await page.evaluate(() => window.chrome.storage.onChanged.__dispatch({subscriptionStatus:{}}, "local"));
   await expect(page.locator(".subscription-dot")).toHaveCount(0);
   expect(h.errors).toEqual([]);
 });
@@ -988,8 +1000,16 @@ test("cancel subscription delete removes subscribed spaces and preserves indepen
       updatedAt: new Date().toISOString(),
     },
   };
+  h.data.subscriptionStatus = {
+    updates: {"sub-test": {gistId:"abc", version:"v1"}},
+    missing: {"sub-test": {gistId:"abc", count:2}},
+  };
   await page.goto("/options.html#sharing/sub-test/subscriptions");
   await page.reload();
+  const record = page.locator("#subscription-sub-test");
+  await expect(record.getByText("订阅源不可用")).toBeVisible();
+  await expect(record.getByRole("button", {name:"检查更新"})).toBeEnabled();
+  await expect(page.locator(".subscription-dot.warning")).toHaveCount(2);
   await page
     .getByRole("button", { name: "复制为本地内容", exact: true })
     .click();
@@ -1599,8 +1619,7 @@ test("release update checks manually and downloads only after confirmation", asy
       return {ok:true,result:data.releaseStatus};
     }
     expect(msg.expected).toEqual({version:"0.30.0",digest:"pinned"});
-    data.releaseStatus.manual="pending/install.cmd";
-    return {ok:true,result:{manual:data.releaseStatus.manual}};
+    return {ok:true,result:{installed:"0.30.0",reconnect:true}};
   }});
   const trigger=page.locator("header").getByRole("button",{name:"检查更新",exact:true});
   const dot=trigger.locator(".el-badge__content.is-dot");
@@ -1614,6 +1633,7 @@ test("release update checks manually and downloads only after confirmation", asy
   await dialog.getByRole("button",{name:"关闭",exact:true}).last().click();
   await expect(dialog).toBeHidden();
   await expect(dot).toBeVisible();
+  await expect(dot).toHaveClass(/el-badge__content--success/);
   await page.getByRole("menuitem",{name:"概览",exact:true}).click();
   await expect(dot).toBeVisible();
   await expect(page.locator(".page-overview")).not.toContainText("v0.30.0");
@@ -1627,7 +1647,7 @@ test("release update checks manually and downloads only after confirmation", asy
   expect(calls).toEqual(["check","check"]);
   await install.click();
   await box.getByRole("button",{name:"确认"}).click();
-  await expect(page.getByText("pending/install.cmd")).toBeVisible();
+  await expect(page.getByText("安装完成，正在重载扩展…")).toBeVisible();
   expect(calls).toEqual(["check","check","install"]);
   expect(errors).toEqual([]);
 });
