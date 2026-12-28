@@ -353,3 +353,25 @@ test("订阅跨版本预览，仅确认后保存说明，历史最多十条并�
   await assert.rejects(publish("publish",{...params,id,notes:"x".repeat(1001)}));
   await assert.rejects(publish("publish",{...params,id,description:"x".repeat(501)}));
 });
+
+test("手动检查已删除的分享，重试成功后恢复订阅状态", async () => {
+  const h=fixture(), gh=fakeGitHub();
+  await seed(h);
+  const sync=createCloudSync(h.api,h.store,{fetcher:gh.fetcher});
+  const files={[SHARE_FILE]:{content:JSON.stringify(serializeTransferFile(exportTransfer(await h.store.load()),{kind:"share"}))}};
+  gh.save("abc",files,"Team");
+  const preview=await sync("subscriptionRead",{gist:"abc"});
+  const plan=await sync("subscriptionPlan",{previewKey:preview.key,name:"Team",scope:{spaces:["a"],groups:[],sites:[],tools:[]}});
+  await sync("subscriptionApply",{key:plan.key});
+  const [record]=(await sync("status")).subscriptions;
+  gh.gists.delete("abc");
+  const check=()=>sync("subscriptionPlan",{id:record.id});
+  for(const count of [1,2]) {
+    await assert.rejects(check(),/404/);
+    assert.equal(h.data.subscriptionStatus.missing[record.id].count,count);
+  }
+  assert.deepEqual((await sync("status")).subscriptions,[record]);
+  gh.save("abc",files,"Team");
+  assert.ok((await check()).key);
+  assert.deepEqual(h.data.subscriptionStatus.missing,{});
+});

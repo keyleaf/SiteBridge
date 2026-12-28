@@ -2,6 +2,8 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   subscriptionChecks,
+  sourceUnavailable,
+  checkSubscriptionSource,
   pendingSubscriptions,
 } from "../extension/subscription-updates.js";
 import { connectionChecks } from "../extension/release-update.js";
@@ -108,4 +110,58 @@ test("无权限或无订阅时不发送请求", async () => {
   await check();
   assert.equal(calls, 0);
   assert.equal(data.subscriptionStatus, undefined);
+});
+
+test("同源自动及手动检查连续两次 404 才标记，恢复后清除，不改订阅", async () => {
+  const { api, data, pending } = fixture();
+  const original = structuredClone(data.subscriptions);
+  let time = 0;
+  const unavailable = () =>
+    sourceUnavailable(data.subscriptions.a, data.subscriptionStatus);
+  const fail = (status) => {
+    throw Object.assign(Error("request failed"), { status });
+  };
+  const manual = (status) =>
+    assert.rejects(
+      checkSubscriptionSource(api, "a1", () => fail(status)),
+      /request failed/,
+    );
+  const auto = subscriptionChecks(
+    api,
+    async (id) => (id === "a1" ? fail(404) : "v2"),
+    () => time,
+  );
+  await manual(404);
+  await manual(403);
+  await auto();
+  assert.equal(unavailable(), false);
+  await manual(404);
+  assert.equal(unavailable(), true);
+  assert.equal(
+    sourceUnavailable(data.subscriptions.b, data.subscriptionStatus),
+    true,
+  );
+  assert.equal(data.subscriptionStatus.checkedAt, 0);
+  assert.deepEqual(pending(), ["c"]);
+  await manual(500);
+  assert.equal(unavailable(), true);
+  await checkSubscriptionSource(api, "a1", async () => ({ version: "v2" }));
+  assert.equal(unavailable(), false);
+  assert.deepEqual(pending(), ["a", "c"]);
+  time += 300000;
+  await auto();
+  assert.deepEqual(pending(), ["a", "c"]);
+  time += 300000;
+  await auto();
+  assert.equal(unavailable(), true);
+  assert.deepEqual(pending(), ["c"]);
+  assert.deepEqual(data.subscriptions, original);
+  time += 300000;
+  await subscriptionChecks(
+    api,
+    async () => "v1",
+    () => time,
+  )();
+  assert.equal(unavailable(), false);
+  assert.deepEqual(pending(), ["b"]);
 });

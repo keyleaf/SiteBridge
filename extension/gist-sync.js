@@ -1,3 +1,4 @@
+import { checkSubscriptionSource } from "./subscription-updates.js";
 import { publishInfo } from "../shared/share-info.js";
 import { encryptBackup, decryptBackup, readEncryptedBackup, encryptConfig, decryptConfig, readEncryptedConfig } from '../shared/backup-encryption.js';
 import {readConfigFile} from '../shared/config-file.js';
@@ -80,8 +81,10 @@ export function createCloudSync(api,store,{fetcher=fetch,stop=async()=>{}}={}) {
     const saved=await shareUnlocks();
     await api.storage.session?.set({shareUnlocks:[...saved.filter(entry=>entry.id!==id),{id,password}].slice(-100)});
   }
-  async function readShare(value,password,github= createGistClient(undefined,fetcher)){
-    const remote=await github.read(gistId(value),SHARE_FILE);
+  async function readShare(value,password,github= createGistClient(undefined,fetcher),subscription=false){
+    const id=gistId(value);
+    const read=()=>github.read(id,SHARE_FILE);
+    const remote=subscription ? await checkSubscriptionSource(api,id,read) : await read();
     if(!remote.content.meta.encrypted)return remote;
     const saved=await shareUnlocks();
     const key=password??saved.find(entry=>entry.id===remote.id)?.password;
@@ -94,7 +97,7 @@ export function createCloudSync(api,store,{fetcher=fetch,stop=async()=>{}}={}) {
     }
     throw Object.assign(new Error('请输入分享密码'),{code:'SHARE_PASSWORD_REQUIRED'});
   }
-  const subscriptions=createSubscriptions(api,store,{readShare,stop});
+  const subscriptions=createSubscriptions(api,store,{readShare:(value,password)=>readShare(value,password,undefined,true),stop});
   let queue=Promise.resolve();const plans=new Map(),versionSnapshots=new Map(),oauth=createGitHubOAuth(api,{fetcher});
   async function clearPlans(){plans.clear();await api.storage.session?.remove('cloudSyncPlan');}
   async function savePlan(plan){const key=crypto.randomUUID(),record={...plan,key,createdAt:Date.now()};plans.clear();plans.set(key,record);await api.storage.session?.set({cloudSyncPlan:record});return key;}
